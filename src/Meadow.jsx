@@ -62,24 +62,48 @@ function sow() {
   return patches
 }
 
+let sown, beds
+const seeds = () => (sown ??= sow())
+/** Patches of grass thick and tall enough to hide in. */
+export function thickets() {
+  if (beds) return beds
+  const squares = new Map()
+  for (const list of seeds().values()) for (const { x, z, high } of list) {
+    const id = `${Math.floor(x / 1.5)}/${Math.floor(z / 1.5)}`, q = squares.get(id) ?? { x: 0, z: 0, high: 0, n: 0 }
+    q.x += x; q.z += z; q.high += high; q.n++
+    squares.set(id, q)
+  }
+  return (beds = [...squares.values()].filter((q) => q.n >= 5 && q.high / q.n > 0.48).map((q) => ({ x: q.x / q.n, z: q.z / q.n, high: q.high / q.n })))
+}
+
 export function Meadow() {
   const meshes = useMemo(() => {
     const blade = tuft()
     const material = paint({
       aged: false,
+      uniforms: { uStir: { value: live.stir } }, vertexHead: 'uniform vec4 uStir[6];',
       deform: `
         vec3 seat = (instanceMatrix * vec4(0., 0., 0., 1.)).xyz;
         float gone = smoothstep(${(SIGHT - 11).toFixed(1)}, ${SIGHT.toFixed(1)}, distance(seat.xz, cameraPosition.xz)); // shrinks into the murk rather than vanishing
         pos.y *= 1. - gone;
         // one slow swell passes over the whole meadow
         float sway = sin(uTime * .9 + seat.x * .22 + seat.z * .16) + .4 * sin(uTime * 1.7 + seat.x * .9);
-        pos.xz += vec2(.20, .11) * sway * position.y * position.y;`,
+        pos.xz += vec2(.20, .11) * sway * position.y * position.y;
+        // it parts around you, and shivers where something is hiding
+        vec2 push = vec2(0.);
+        for (int i = 0; i < 6; i++) {
+          vec2 off = seat.xz - uStir[i].xy;
+          float q = uStir[i].w * exp(-dot(off, off) / (uStir[i].z * uStir[i].z));
+          push += normalize(off + .001) * q * (i == 0 ? .75 : .28 + .3 * sin(uTime * 15. + seat.x * 5. + seat.z * 3.));
+        }
+        vec3 lean = vec3(push.x, -dot(push, push) * .5, push.y) * position.y;
+        pos += vec3(dot(lean, instanceMatrix[0].xyz) / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz), lean.y, dot(lean, instanceMatrix[2].xyz) / dot(instanceMatrix[2].xyz, instanceMatrix[2].xyz));`,
       shade: 'col = base * mix(vec3(.40, .50, .52), vec3(1.22, 1.18, .86), step(.28, vLocal.y + brush * .4) * .45 + step(.62, vLocal.y + brush * .4) * .55);',
     })
     material.side = THREE.DoubleSide
     const o = new THREE.Object3D()
     const r = random(8)
-    return [...sow().values()].map((list) => {
+    return [...seeds().values()].map((list) => {
       for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [list[i], list[j]] = [list[j], list[i]] } // so any first part is spread evenly
       const m = new THREE.InstancedMesh(blade, material, list.length)
       list.forEach(({ x, y, z, wide: w, high, turn, hue }, i) => {

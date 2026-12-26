@@ -8,6 +8,7 @@ export const live = {
   swim: new THREE.Vector2(), swimGoal: new THREE.Vector2(), // sideways, up from the keyboard
   keys: new Set(),
   eye: new THREE.Vector3(0, 4.6, 96), // where the town is being seen from, also through a window
+  stir: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 1, 0)), // what is pushing through the grass: x, z, reach, strength
   visit: null, // the door being used, while going in, inside, or coming out
 }
 

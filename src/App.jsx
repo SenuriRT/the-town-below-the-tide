@@ -12,6 +12,7 @@ import { Coral } from './Coral.jsx'
 import { Creatures } from './Creatures.jsx'
 import { Cemetery } from './Cemetery.jsx'
 import { Finds, Town } from './Town.jsx'
+import { develop } from './memories.js'
 import { Interiors, leave, visitNearest } from './Interiors.jsx'
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -70,6 +71,13 @@ function Diver({ splash, lines }) {
   return null
 }
 
+/** A photograph held up to look at. */
+function Photograph({ shot }) {
+  const ref = useRef()
+  useEffect(() => { const c = ref.current.getContext('2d'); c.clearRect(0, 0, 1024, 768); c.drawImage(develop(shot), 0, 0) }, [shot])
+  return <canvas ref={ref} width={1024} height={768} role="img" aria-label={`Old photograph dated ${shot.date}`} />
+}
+
 export default function App() {
   const stage = useRef(), splash = useRef(), lines = useRef()
   const [found, setFound] = useState([])
@@ -80,7 +88,7 @@ export default function App() {
   useControls(stage)
   useEffect(() => {
     if (!note) return
-    const t = setTimeout(() => setNote(null), note.image ? 14000 : 7000)
+    const t = setTimeout(() => setNote(null), note.shot ? 14000 : 7000)
     return () => clearTimeout(t)
   }, [note])
   const onFind = useCallback((f) => {
@@ -108,15 +116,15 @@ export default function App() {
           <h1>The Town Below the Tide</h1>
           <p>Scroll to dive</p>
         </header>
-        <p data-from="0.15" data-to="0.2">The sea came in slowly. Nobody minded.</p>
+        <p data-from="0.15" data-to="0.2">The sea came in slowly, in the summer of 1957.</p>
         <p className="keys" data-from="0.24" data-to="0.31">Drag to look around<span className="mouse">. W, A, S and D to swim</span></p>
         <p data-from="0.345" data-to="0.4">The doors were never locked.</p>
-        <p data-from="0.5" data-to="0.55">They left the lanterns up, in case of visitors.</p>
+        <p data-from="0.5" data-to="0.55">They left the lamps lit, and the lanterns up, in case of visitors.</p>
         <p data-from="0.95" data-to="1">Same town. Taller sky.</p>
       </main>
       <div aria-live="polite">{note && (
-        <button className={note.image ? 'note photo' : 'note'} key={note.text ?? note} onClick={() => setNote(null)}>
-          {note.image && <img src={note.image} alt={`Old photograph dated ${note.date}`} />}
+        <button className={note.shot ? 'note photo' : 'note'} key={note.text ?? note} onClick={() => setNote(null)}>
+          {note.shot && <Photograph shot={note.shot} />}
           {note.text ?? note}
         </button>
       )}</div>
@@ -124,7 +132,7 @@ export default function App() {
       <nav className="doors">
         {room
           ? <><span className="hint">Click anything to look closer<span className="mouse">. W, A, S and D to move</span></span><button className="paper" onClick={leave}>{room.kind === 'cemetery' ? 'Back to town' : 'Back outside'}</button></>
-          : near && <button className="paper" onClick={visitNearest}>{{ tram: 'Climb aboard', cemetery: 'Visit the cemetery' }[near] ?? 'Open the door'}</button>}
+          : near && <button className="paper" onClick={visitNearest}>{{ gap: 'Go inside', tram: 'Climb aboard', cemetery: 'Visit the cemetery' }[near] ?? 'Open the door'}</button>}
       </nav>
       <div className="depth" />
     </>

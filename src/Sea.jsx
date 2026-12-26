@@ -186,16 +186,26 @@ export function Seabed() {
 }
 
 // A few boulders, half sunk in the sand well away from the street.
+let rocks
+/** Where the boulders lie. */
+export const boulders = () => (rocks ??= (() => {
+  const r = random(21)
+  return Array.from({ length: 70 }, () => {
+    const z = 92 - r() * 205, s = 0.4 + r() * r() * 1.1, x = streetX(z) + (r() < 0.5 ? -1 : 1) * (z < 54 ? 33 + r() * 22 : 5 + r() * 45)
+    return { x, y: ground(x, z), z, s, turn: r() * 6.3 }
+  })
+})())
+
 export function Boulders() {
   const mesh = useMemo(() => {
-    const r = random(21), n = 70, o = new THREE.Object3D(), c = new THREE.Color()
+    const list = boulders(), n = list.length, o = new THREE.Object3D(), c = new THREE.Color()
     const m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), paint({
       deform: 'pos += normal * (noise3(position * 1.7 + (instanceMatrix * vec4(0., 0., 0., 1.)).xyz) - .5) * .7;',
       tint: 'base = mix(base, vec3(.27, .35, .19), step(.62, N.y + (noise3(vWorld * 2.4) - .5) * .7));',
     }), n)
     for (let i = 0; i < n; i++) {
-      const z = 92 - r() * 205, s = 0.4 + r() * r() * 1.1, x = streetX(z) + (r() < 0.5 ? -1 : 1) * (z < 54 ? 33 + r() * 22 : 5 + r() * 45)
-      o.position.set(x, ground(x, z) - s * 0.15, z); o.rotation.set(0, r() * 6.3, 0); o.scale.set(s, s * 0.7, s); o.updateMatrix()
+      const { x, y, z, s, turn } = list[i]
+      o.position.set(x, y - s * 0.15, z); o.rotation.set(0, turn, 0); o.scale.set(s, s * 0.7, s); o.updateMatrix()
       m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.set(['#8c8a80', '#968f82', '#7f857f'][i % 3]))
     }
     m.frustumCulled = false

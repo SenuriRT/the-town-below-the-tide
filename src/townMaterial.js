@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { noiseAt, paint } from './paint.js'
 
 /** Draws plaster, tiles, stone, planks and cloth by hand, all long past their best. */
-export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
+export function townMaterial({ shade = '', tint = '', uniforms = {}, head = '' } = {}) {
   const material = paint({
     vertexColors: true,
     uniforms,
@@ -41,9 +41,22 @@ export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
         float shine = step(.12, vAt.x + vAt.y * .8 + .1) * step(vAt.x + vAt.y * .8 + .1, .34);
         base = mix(base, base * 1.5 + .05, shine * (1. - lit));
         float bar = max(step(abs(vAt.x), .05), step(abs(vAt.y - .08), .035));
-        float smashed = step(.47, noise3(vWorld * vec3(2.4, 1.9, 2.4) + 5.));
-        base = mix(base, vec3(.02, .03, .03), smashed);
-        base = mix(base, vec3(.95, .9, .78), bar * step(noise3(vWorld * 1.7), .62));
+        // Almost black: no glass at all. A little red: still whole. Anything else was hit once, and broke in points around the hole.
+        float none = step(base.r, .01), intact = step(.06, base.r) * (1. - lit);
+        vec2 hit = vAt.xy - (vec2(noise3(vWorld * .31 + 2.), noise3(vWorld * .31 + 9.)) - .5) * .5;
+        float around = atan(hit.y, hit.x), far = length(hit), star = floor(around * 2.07 + 20.);
+        float jag = abs(fract(around * 2.07 + 20.) - .5) * (.5 + hash3(vec3(star, 2., 6.)));
+        float hole = max(none, (1. - intact) * step(far, .14 + .36 * noise3(vWorld * .37 + 5.) + .3 * jag));
+        float crack = step(abs(fract(around * 2.07 + 20.) - .5), .012 / max(far, .1)) * step(far, .3 + .4 * hash3(vec3(star, 5., 1.)));
+        base = mix(base, vec3(.62, .72, .70), crack * (1. - hole) * (1. - intact * .4));
+        // Through the hole there is a room: a far wall, a floor, and something standing in the dark.
+        vec3 look = normalize(vWorld - cameraPosition), back = vWorld + look * 2.2 / max(.25, dot(look, -N));
+        float drop = back.y - vWorld.y + vAt.y * 1.1, along = dot(back, vec3(N.z, 0., -N.x));
+        vec3 room = vec3(.085, .10, .085) * (.7 + .5 * step(.5, fract(along * 1.3))) * step(-1.1, drop);
+        room = mix(room, vec3(.035, .035, .03), step(drop, -.15) * step(.52, noise3(vec3(floor(along * 1.1), 3., floor(vWorld.y * .4)))));
+        base = mix(base, room + vec3(.05, .045, .025) * step(drop, -1.1), hole);
+        wear *= 1. - hole * .7;
+        base = mix(base, vec3(.95, .9, .78), bar * step(noise3(vWorld * 1.7), .62 - none * .14));
       } else if (kind == 2. || kind == 7.) {
         vec2 t = kind == 2. ? vec2(vAt.z * 2.4, vAt.x * 2.1) : vec2(atan(vAt.x, vAt.z) * 5., vAt.y * 2.6);
         t.x += .5 * mod(floor(t.y), 2.);
@@ -73,7 +86,8 @@ export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
         float grow = noise3(vWorld * .55 + 7.) + (noise3(vWorld * 3.1) - .5) * .35;
         base = mix(base, vec3(.13, .21, .10), step(.86 - max(vNormalW.y, 0.) * .3, grow));
         base = mix(base, vec3(.27, .30, .11), step(1.0 - max(vNormalW.y, 0.) * .3, grow));
-      }`,
+      }
+      ${tint}`,
     shade: `if (!gl_FrontFacing) col *= .4;\n${shade}`,
   })
   material.side = THREE.DoubleSide // through a hole you see the far wall

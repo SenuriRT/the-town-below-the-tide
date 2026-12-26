@@ -28,7 +28,8 @@ export function epitaph(id) {
     const names = f.elder.skirt ? ['Walter', 'Magnus', 'Ansel', 'Bruno', 'Edgar'] : ['Agnes', 'Edith', 'Clara', 'Ida', 'Sofia'] // husband and wife
     people.push({ name: pick(r, names), from: born(r, year), to: born(r, Math.min(1956, year + 58 + Math.floor(r() * 26))) })
   }
-  return { family: f.name, people, words: r() < 0.3 ? `A life of ${trade}.` : sayings[(id * 7 + 3) % sayings.length] }
+  const life = { 'retiring from the sea': 'A life at sea.', 'raising a crowd of children': 'A house full of children.', 'taking in lodgers': 'There was always a spare bed.' }[trade] ?? `A life of ${trade}.`
+  return { family: f.name, people, words: r() < 0.3 ? life : sayings[(id * 7 + 3) % sayings.length] }
 }
 
 const W = 256, H = 256

@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { cursor } from './controls.js'
-import { GLASS, Kit, PLAIN, PLANKS } from './kit.js'
-import { doors } from './buildings.js'
+import { Kit } from './kit.js'
+import { Guests } from './Creatures.jsx'
+import { doors, leaf } from './buildings.js'
 import { common, paint, shared } from './paint.js'
 import { develop, PHOTO } from './memories.js'
 import { furnish, roomAt, route } from './rooms.js'
 import { Sparkles } from './Sparkles.jsx'
 import { town } from './Town.jsx'
 import { townMaterial } from './townMaterial.js'
-import { cemetery, live, random, streetX, wide } from './world.js'
+import { cemetery, ground, live, random, streetX, wide } from './world.js'
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
 const { clamp, damp, smoothstep } = THREE.MathUtils
@@ -78,36 +79,76 @@ const facing = (direction) => new THREE.Quaternion().setFromRotationMatrix(new T
 function useLeaves() {
   return useMemo(() => {
     town() // the doors are known once the town is built
-    const k = new Kit()
-    k.box('#ffffff', PLANKS, [0.57, 1.38, 0], [1.12, 2.1, 0.1])
-    k.add('tube', '#ffffff', PLANKS, [0.57, 2.42, 0], [0.56, 0.1, 0.52], [Math.PI / 2, 0, 0])
-    for (const y of [0.75, 1.75]) k.box('#8d8d8d', PLAIN, [0.57, y, 0.06], [1.05, 0.13, 0.05])
-    k.box('#4c6a70', GLASS, [0.57, 2.12, 0.02], [0.4, 0.4, 0.12])
-    k.add('blob', '#ffe9b0', PLAIN, [1, 1.25, 0.1], [0.07, 0.07, 0.07])
-    const mesh = new THREE.InstancedMesh(k.geometry(), townMaterial(), doors.length)
-    mesh.frustumCulled = false
-    const places = doors.map((door, i) => {
+    // One mesh for sound doors, three for broken ones, and an unseen one filling every doorway, so an empty one can still be clicked.
+    const mesh = new THREE.Group(), material = townMaterial(), styles = [null, 11, 12, 13].map((seed) => { const k = new Kit(); leaf(k, '#ffffff', seed); return k.geometry() })
+    const worn = (door) => (door.state === 'whole' ? 0 : door.state === 'broken' ? 1 + door.id % 3 : door.id % 2 ? 0 : 1 + door.id % 3)
+    const sets = styles.map((geometry, i) => ({ ids: doors.filter((d) => worn(d) === i).map((d) => d.id), geometry, material }))
+    sets.push({ ids: doors.filter((d) => !d.kind || d.kind === 'bell' || d.kind === 'workshop').map((d) => d.id), geometry: new THREE.BoxGeometry(1.1, 2.4, 0.1).translate(0, 1.5, 0.08), material: new THREE.MeshBasicMaterial({ visible: false }) })
+    const slot = []
+    sets.forEach(({ ids, geometry, material }, i) => {
+      const m = new THREE.InstancedMesh(geometry, material, ids.length)
+      m.frustumCulled = false; m.userData.ids = ids
+      ids.forEach((id, n) => { if (i < 4) { slot[id] = [m, n]; m.setColorAt(n, new THREE.Color(doors[id].paint)) } else m.setMatrixAt(n, doors[id].matrix) })
+      mesh.add(m)
+    })
+    const places = doors.map((door) => {
       const at = new THREE.Vector3(0, 1.45, 0).applyMatrix4(door.matrix)
       const out = new THREE.Vector3(0, 0, 1).transformDirection(door.matrix).setY(0).normalize()
-      mesh.setColorAt(i, new THREE.Color(door.paint))
       const onStreet = Math.abs(at.x - streetX(at.z)) < 6.5 + wide(at.z)
-      return { ...door, at, out, onStreet, angle: -1 }
+      return { ...door, at, out, onStreet, angle: -1, rest: door.state === 'crooked' ? 0.35 + (door.id % 5) * 0.16 : door.state === 'broken' ? (door.id % 4) * 0.12 : 0 } // where it swings to when nobody is using it
     })
+    const sag = new THREE.Matrix4()
+    /** A door that came off lies where it dropped, flat on the sand and half under it. */
+    const fallen = ({ matrix, at, out, id }) => {
+      const q = random(id * 37 + 5), side = new THREE.Vector3(out.z, 0, -out.x), c = at.clone().addScaledVector(out, 2.15 + q() * 0.3).addScaledVector(side, (q() - 0.5) * 0.8)
+      const turn = (q() - 0.5) * 1.6, long = out.clone().applyAxisAngle(UP, turn), across = side.clone().applyAxisAngle(UP, turn), high = (v, t) => ground(c.x + v.x * t, c.z + v.z * t)
+      long.y = (high(long, 1) - high(long, -1)) / 2; across.y = (high(across, 0.5) - high(across, -0.5))
+      long.normalize(); const up = long.clone().cross(across).normalize(); if (up.y < 0) up.negate(); across.crossVectors(long, up).normalize()
+      c.y = ground(c.x, c.z) + 0.05
+      return new THREE.Matrix4().makeBasis(across, long, up.clone()).setPosition(c).multiply(new THREE.Matrix4().makeTranslation(-0.57, -1.5, 0))
+    }
     const swing = new THREE.Matrix4(), hinge = new THREE.Matrix4()
     const setAngle = (place, angle) => {
       if (Math.abs(place.angle - angle) < 0.0005) return
       place.angle = angle
+      const [m, n] = slot[place.id]
+      if (place.state === 'gone' && !outdoors(place)) { m.setMatrixAt(n, fallen(place)); m.instanceMatrix.needsUpdate = true; return }
       hinge.makeTranslation(-0.57, 0, 0.12)
       swing.makeRotationY(-angle)
+      if (place.state === 'crooked') swing.multiply(sag.makeRotationZ(-0.07 - (place.id % 3) * 0.03).setPosition(0, 0.06, 0)) // the top hinge has gone
       if (outdoors(place)) swing.makeScale(0, 0, 0) // its door is long gone
-      mesh.setMatrixAt(place.id, new THREE.Matrix4().multiplyMatrices(place.matrix, hinge).multiply(swing))
-      mesh.instanceMatrix.needsUpdate = true
+      m.setMatrixAt(n, new THREE.Matrix4().multiplyMatrices(place.matrix, hinge).multiply(swing))
+      m.instanceMatrix.needsUpdate = true
     }
-    places.forEach((p) => setAngle(p, 0))
-    mesh.computeBoundingSphere()
+    places.forEach((p) => setAngle(p, p.rest))
+    for (const m of mesh.children) m.computeBoundingSphere()
     return { mesh, places, setAngle }
   }, [])
 }
+
+// What years under water do to a room. Some homes got off lightly; in others the paper hangs off the walls.
+const rot = `
+  {
+    vec3 h = vWorld - uHome;
+    float soft = noise3(vWorld * .75 + 3.), fine = noise3(vWorld * 4.3), upright = step(abs(N.y), .5);
+    float grey = dot(base, vec3(.3, .55, .15));
+    base = mix(base, mix(vec3(grey), base, .55) * vec3(1.06, 1.02, .90) + .05, uWorn * (.45 + .55 * step(.42, soft))); // washed out, in patches
+    float tide = 1.15 + noise3(vec3(h.x * .5, 2., h.z * .5)) * .5; // where the water stood while it rose
+    if (kind == 0. || kind == 5.) {
+      float edge = noise3(vWorld * vec3(1.3, .8, 1.3) + 20.) * .75 + fine * .25 - uWorn * .19 + smoothstep(0., 2.6, abs(h.y - 1.2)) * -.12;
+      float bare = step(edge, .22), lip = step(edge, .245) - bare, deep = step(edge, .085);
+      vec3 under = vec3(.34, .31, .235) * (.85 + .3 * step(.5, fine));
+      vec3 lath = mix(vec3(.10, .085, .06), vec3(.24, .18, .115), step(.28, fract(h.y * 9.)));
+      base = mix(base, mix(under, lath, deep), bare * upright);
+      base = mix(base, base * .45, lip * upright); // the shadow under a curling edge
+    } else if (kind == 4. || kind == 6.) {
+      if (fine * .7 + noise3(vWorld * 9.) * .3 > 1.02 - uWorn * .28 - (kind == 6. ? .06 : 0.)) discard; // worm holes and tatters
+      base = mix(base, base * vec3(.42, .40, .34), step(.66 - uWorn * .10, noise3(vWorld * vec3(2.1, .7, 2.1) + 8.)) * .75);
+    }
+    base *= 1. - .26 * uWorn * smoothstep(.06, 0., abs(h.y - tide)) * upright - .16 * uWorn * step(h.y, tide) * upright;
+    float mould = noise3(vWorld * 1.15 + 40.) * .6 + noise3(vWorld * 7.) * .4;
+    base = mix(base, vec3(.045, .06, .04), step(.82 - uWorn * .11, mould) * .7);
+  }`
 
 // Murky daylight: each room has its own window, a pool of light on the floor, and gloom in the corners.
 // Where the roof is gone, the light comes straight down instead.
@@ -144,19 +185,20 @@ function Furnished({ room }) {
   const [material, prints, album] = useMemo(() => {
     const five = (make) => Array.from({ length: 5 }, (_, i) => (cells[i] ? make(i) : new THREE.Vector4(9, 9, 9, 9)))
     const uniforms = {
-      uHome: { value: room.home }, uOpen: { value: room.open ? 1 : 0 },
+      uHome: { value: room.home }, uOpen: { value: room.open ? 1 : 0 }, uWorn: { value: room.worn },
       uPanes: { value: five((i) => new THREE.Vector4(...panes[i].at, panes[i].street ? -1 : 1)) },
       uCells: { value: five((i) => new THREE.Vector4(cells[i].x0 - (cells[i].x0 <= -size.w / 2 ? 1 : 0), cells[i].x1 + (cells[i].x1 >= size.w / 2 ? 1 : 0), cells[i].z0 - (cells[i].street ? 0 : 1), cells[i].z1 + (cells[i].street ? 1 : 0))) },
-    }, head = 'uniform vec3 uHome; uniform vec4 uPanes[5], uCells[5]; uniform float uOpen;'
+    }, head = 'uniform vec3 uHome; uniform vec4 uPanes[5], uCells[5]; uniform float uOpen, uWorn;'
     // Every photograph in the room, one below the other in a single picture.
     const sheet = document.createElement('canvas')
     sheet.width = PHOTO.w; sheet.height = PHOTO.h * room.photos.length
-    room.photos.forEach((p, i) => { p.print ??= develop(p.shot); sheet.getContext('2d').drawImage(p.print, 0, i * PHOTO.h) })
+    sheet.getContext('2d').fillStyle = '#35342e'; sheet.getContext('2d').fillRect(0, 0, sheet.width, sheet.height) // seen where a corner has rotted off
+    room.photos.forEach((p, i) => { p.print ??= develop(p.shot); sheet.getContext('2d').drawImage(p.print, 0, i * PHOTO.h, PHOTO.w, PHOTO.h) })
     const album = new THREE.CanvasTexture(sheet)
     album.colorSpace = THREE.SRGBColorSpace
     album.anisotropy = 4
     return [
-      townMaterial({ shade: daylight, head, uniforms }),
+      townMaterial({ shade: daylight, tint: rot, head, uniforms }),
       paint({ uniforms: { ...uniforms, uAlbum: { value: album } }, head: `${head} uniform sampler2D uAlbum; varying vec2 vPic;`, vertexHead: 'attribute vec2 aPic;', deform: 'vPic = aPic;', tint: 'base = texture2D(uAlbum, vPic).rgb * 1.15; wear = .12;', shade: daylight }),
       album,
     ]
@@ -230,7 +272,7 @@ function Room({ room, walls, onNote }) {
       ))}
       {photos.map((p, i) => (
         <mesh key={`photo${i}`} position={p.at.clone().applyMatrix4(frame)}
-          onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.object.position, p.wide * 1.25 + 0.12); onNote({ text: p.shot.text, date: p.shot.date, image: p.print.toDataURL('image/jpeg', 0.85) }) } }}
+          onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.object.position, p.wide * 1.25 + 0.12); onNote({ text: p.shot.text, shot: p.shot }) } }}
           onPointerOver={() => cursor('zoom-in')} onPointerOut={() => cursor('')}>
           <sphereGeometry args={[p.wide * 0.6, 8, 6]} />
           <meshBasicMaterial visible={false} />
@@ -245,6 +287,9 @@ function Room({ room, walls, onNote }) {
  * stands outside, matching every move you make in here. All windows in one wall share a picture; only the
  * nearest wall you can see is drawn each frame, and any other shows plain green water.
  */
+const doorway = new THREE.PlaneGeometry(1.2, 2.32)
+for (let i = 0; i < 4; i++) doorway.attributes.uv.setX(i, 2 + doorway.attributes.uv.getX(i))
+
 function Outlook({ room, door, outside, leaves, indoors }) {
   const { gl, scene, camera, size, viewport } = useThree()
   const kit = useMemo(() => {
@@ -255,7 +300,7 @@ function Outlook({ room, door, outside, leaves, indoors }) {
     spot.y += 1.9 // upstairs, looking down the street
     const inverse = room.frame.clone().invert()
     const walls = [false, true].map((street) => {
-      const panes = room.panes.filter((p) => p.street === street), s = street ? 1 : -1
+      const panes = [...room.panes, ...(room.gap ? [room.gap] : [])].filter((p) => p.street === street), s = street ? 1 : -1
       if (!panes.length) return null
       const { at } = panes[0]
       const across = new THREE.Matrix4().makeRotationY(Math.atan2(s * door.out.x, s * door.out.z)).setPosition(spot)
@@ -270,7 +315,7 @@ function Outlook({ room, door, outside, leaves, indoors }) {
             // most of the glass is gone; what is left has clouded over
             vec2 p = vUv * vec2(1.44, 1.3);
             float rim = min(min(vUv.x, 1. - vUv.x) * 1.44, min(vUv.y, 1. - vUv.y) * 1.3);
-            float shard = step(rim, noise3(vec3(p * 4.5, 3.)) * .34 - .04);
+            float shard = step(rim, noise3(vec3(p * 4.5, 3.)) * .34 - .04) * step(vUv.x, 1.); // a doorway has no glass; its uv starts at 2
             float cloud = noise3(vec3(p * 9., 8.));
             col = mix(col, col * .55 + vec3(.13, .17, .1) * (.6 + cloud * .7), shard);
             gl_FragColor = vec4(col, 1.);
@@ -292,7 +337,7 @@ function Outlook({ room, door, outside, leaves, indoors }) {
       seen.copy(pane.at).applyMatrix4(room.frame).sub(camera.position)
       const d = seen.length()
       if (d > 1.5 && seen.dot(ahead) / d < 0.45) continue
-      const s = d + (room.panes.indexOf(pane) === mine ? 0 : 6)
+      const s = d + ((pane.gap ? 0 : room.panes.indexOf(pane)) === mine ? 0 : 6)
       if (s < score) { score = s; best = wall }
     }
     for (const wall of walls) wall.material.uniforms.uLive.value = wall === best ? 1 : 0
@@ -319,11 +364,11 @@ function Outlook({ room, door, outside, leaves, indoors }) {
     outside.current.visible = leaves.visible = false
     indoors.current.visible = true
   }, 0.5)
-  return kit.walls.flatMap(({ panes, material, s }) => panes.map(({ at }) => (
+  return kit.walls.flatMap(({ panes, material, s }) => panes.map(({ at, gap }) => (
     <mesh key={`${at.x}/${at.z}`} position={at.clone().applyMatrix4(room.frame)} rotation-y={s > 0 ? Math.PI : 0} material={material}
       onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.point, 0.5) } }}
       onPointerOver={() => cursor('zoom-in')} onPointerOut={() => cursor('')}>
-      <planeGeometry args={[1.44, 1.3]} />
+      {gap ? <primitive object={doorway} attach="geometry" /> : <planeGeometry args={[1.44, 1.3]} />}
     </mesh>
   )))
 }
@@ -452,12 +497,13 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
         if (s < score) { score = s; best = p }
       }
       nearest = best
-      setNear(best ? best.kind ?? 'door' : null)
+      setNear(best ? best.kind ?? (best.state === 'gone' ? 'gap' : 'door') : null)
     }
     for (const p of places) {
-      let goal = 0
-      if (door?.id === p.id && !indoors) goal = v.phase === 'in' ? (v.t > 0.5 ? 1.9 : 0.3) : v.t < 1 ? 1.9 : 0
-      else if (!v && (p.id === nearest?.id || p.id === hovered.current)) goal = 0.32
+      if (p.state === 'gone') continue
+      let goal = p.rest
+      if (door?.id === p.id && !indoors) goal = v.phase === 'in' ? (v.t > 0.5 ? 1.9 : Math.max(0.3, p.rest)) : v.t < 1 ? 1.9 : p.rest
+      else if (!v && (p.id === nearest?.id || p.id === hovered.current)) goal = p.rest + 0.32
       if (Math.abs(p.angle - goal) > 0.001) setAngle(p, damp(p.angle, goal, 3.2, dt))
     }
   })
@@ -466,11 +512,12 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
   return (
     <>
       <primitive object={mesh}
-        onClick={(e) => { const p = places[e.instanceId]; if (e.delta < 8 && reachable(e) && inSight(p)) { e.stopPropagation(); enter(p) } }}
-        onPointerMove={(e) => { if (reachable(e)) { hovered.current = e.instanceId; cursor('pointer') } }}
+        onClick={(e) => { const p = places[e.object.userData.ids[e.instanceId]]; if (e.delta < 8 && reachable(e) && inSight(p)) { e.stopPropagation(); enter(p) } }}
+        onPointerMove={(e) => { if (reachable(e)) { hovered.current = e.object.userData.ids[e.instanceId]; cursor('pointer') } }}
         onPointerOut={() => { hovered.current = -1; cursor('') }} />
       <group ref={indoorsRef}>{room && <Room key={room.id} room={room} walls={walls} onNote={onNote} />}
-        {room && !room.inPlace && <Outlook key={`view${room.id}`} room={room} door={room.door} outside={outside} leaves={mesh} indoors={indoorsRef} />}</group>
+        {room && !room.inPlace && <Outlook key={`view${room.id}`} room={room} door={room.door} outside={outside} leaves={mesh} indoors={indoorsRef} />}
+        {room && !room.inPlace && <Guests key={`fish${room.id}`} room={room} />}</group>
     </>
   )
 }

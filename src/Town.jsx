@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Vector3 } from 'three'
+import { Box3, Matrix4, Vector3 } from 'three'
 import { Kit, PLANKS, STONE } from './kit.js'
 import * as build from './buildings.js'
 import { townMaterial } from './townMaterial.js'
@@ -23,8 +23,18 @@ function plan() {
     const { at, turn: a } = beside(z, side, up), k = kitAt(z, side)
     k.group(at.x, at.y, at.z, a + turn, () => make(k), shear, tilt)
   }
-  const r = random(77), footprints = []
-  build.doors.length = 0
+  const r = random(77), footprints = [], props = []
+  /** The same, for things a fish has to swim around: their size is taken from what was built. */
+  const stand = (z, side, up, turn, make, shear, tilt) => {
+    const { at, turn: a } = beside(z, side, up), k = kitAt(z, side), from = k.position.length
+    put(z, side, up, turn, make, shear, tilt)
+    const back = new Matrix4().makeRotationY(a + turn).setPosition(at.x, at.y, at.z).invert(), low = new Box3(), all = new Box3(), p = new Vector3()
+    for (let i = from; i < k.position.length; i += 3) { p.fromArray(k.position, i).applyMatrix4(back); all.expandByPoint(p); if (p.y < 1.9) low.expandByPoint(p) }
+    if (low.isEmpty()) return
+    const mid = low.getCenter(new Vector3()).setY(0).applyMatrix4(back.invert())
+    props.push({ at: mid, turn: a + turn, w: low.max.x - low.min.x, d: low.max.z - low.min.z, tall: all.max.y })
+  }
+  build.doors.length = build.holes.length = 0
 
   for (const s of [-1, 1]) for (let row = 0; row < 3; row++) {
     for (let z = NORTH - row * 2.4 - r() * 2; z > SOUTH;) {
@@ -52,14 +62,14 @@ function plan() {
   }
 
   // The street itself: lamps, odds and ends, washing and lanterns overhead.
-  for (let z = 44, i = 0; z > -90; z -= 11, i++) put(z, (i % 2 ? 1 : -1) * (3.5 + wide(z)), 0, i % 2 ? Math.PI : 0, (k) => build.lampPost(k), null, i % 3 === 1 ? [1.25, 0.5] : [(r() - 0.5) * 0.4, (r() - 0.5) * 0.4])
-  for (let z = 45; z > -90; z -= 3.7) for (const s of [-1, 1]) if (r() < 0.75 && clear(z, s * (3.95 + wide(z)), 1.9)) put(z, s * (3.95 + wide(z)), 0, s > 0 ? 0 : Math.PI, (k) => build.clutter(k, r), null, r() < 0.4 ? [r() * 0.3, (r() - 0.5) * 0.4] : [(r() - 0.5) * 0.3, (r() - 0.5) * 0.3])
-  for (const [z, s] of [[25, 1], [20, -1], [16, 1], [10, -1], [6, 1]]) for (const nudge of [0, 1.5, -1.5, 3, -3]) if (clear(z + nudge, s * 3.75, 2.5)) { put(z + nudge, s * 3.75, 0, s > 0 ? Math.PI : 0, (k) => build.stall(k, r), null, [(r() - 0.5) * 0.3, s * (0.08 + r() * 0.3)]); break }
+  for (let z = 44, i = 0; z > -90; z -= 11, i++) stand(z, (i % 2 ? 1 : -1) * (3.5 + wide(z)), 0, i % 2 ? Math.PI : 0, (k) => build.lampPost(k), null, i % 3 === 1 ? [1.25, 0.5] : [(r() - 0.5) * 0.4, (r() - 0.5) * 0.4])
+  for (let z = 45; z > -90; z -= 3.7) for (const s of [-1, 1]) if (r() < 0.75 && clear(z, s * (3.95 + wide(z)), 1.9)) stand(z, s * (3.95 + wide(z)), 0, s > 0 ? 0 : Math.PI, (k) => build.clutter(k, r), null, r() < 0.4 ? [r() * 0.3, (r() - 0.5) * 0.4] : [(r() - 0.5) * 0.3, (r() - 0.5) * 0.3])
+  for (const [z, s] of [[25, 1], [20, -1], [16, 1], [10, -1], [6, 1]]) for (const nudge of [0, 1.5, -1.5, 3, -3]) if (clear(z + nudge, s * 3.75, 2.5)) { stand(z + nudge, s * 3.75, 0, s > 0 ? Math.PI : 0, (k) => build.stall(k, r), null, [(r() - 0.5) * 0.3, s * (0.08 + r() * 0.3)]); break }
   for (let z = 27, i = 0; z > -90; z -= 6.5, i++) {
     if (bridges.some((b) => Math.abs(z - b) < 4)) continue
     const half = 3.9 + wide(z), high = 6.7 + r() * 0.9
     const posts = [-half, half].every((x) => clear(z, x, 1.6)) // each line hangs between two posts of its own
-    if (posts) for (const x of [-half, half]) put(z, x, 0, 0, (k) => k.add('taper', '#5f4a36', PLANKS, [0, 3.7, 0], [0.14, 8.4, 0.14]))
+    if (posts) for (const x of [-half, half]) stand(z, x, 0, 0, (k) => k.add('taper', '#5f4a36', PLANKS, [0, 3.7, 0], [0.14, 8.4, 0.14]))
     put(z, 0, 0, 0, (k) => { k.mute = !posts; (i % 3 === 1 ? build.washing : build.bunting)(k, r, [-half, high, (r() * 2 - 1) * 0], i % 4 === 2 ? [-half * 0.72, 0.5, 3.4] : [half, high + (r() - 0.5) * 0.6, (r() * 2 - 1) * 0]); k.mute = false }) // a few have snapped
   }
   for (let z = -27; z > -62; z -= 0.95) { // the long stairway
@@ -75,10 +85,11 @@ function plan() {
   put(-12, 6.3, 0, 0, (k) => build.fountain(k))
   put(-8.5, -7, 0, 0, (k) => build.coralGarden(k, random(9)))
   put(-19.2, -5, 0, 0, (k) => build.cafe(k, r))
+  { const { at, turn } = beside(-19.2, -5); for (const [x, z] of [[0, 0], [1.9, 1.5], [-1.5, 2]]) props.push({ at: new Vector3(x, 0, z).applyMatrix4(new Matrix4().makeRotationY(turn).setPosition(at.x, at.y, at.z)), turn, w: 1.4, d: 1.4, tall: 1.05 }) }
   put(-81, -7.2, 0, 0, (k) => build.bellTower(k, r))
   put(-80, 7.4, 0, -0.5, (k) => build.windmill(k, r))
-  put(51.6, -2.7, 0, 0.15, (k) => build.signpost(k), null, [0.04, 0.05])
-  for (const [z, side] of [[42, 6.5], [30, -7.5], [28.5, 7.2]]) put(z, side, 0, r() * 3, (k) => { build.crate(k, 0, 0, 0, 1); build.crate(k, 1.1, 0, 0.2, 0.8, 0.4); build.crate(k, 0.4, 1, 0, 0.7, 0.8); build.barrel(k, -0.9, 0.5) })
+  stand(51.6, -2.7, 0, 0.15, (k) => build.signpost(k), null, [0.04, 0.05])
+  for (const [z, side] of [[42, 6.5], [30, -7.5], [28.5, 7.2]]) stand(z, side, 0, r() * 3, (k) => { build.crate(k, 0, 0, 0, 1); build.crate(k, 1.1, 0, 0.2, 0.8, 0.4); build.crate(k, 0.4, 1, 0, 0.7, 0.8); build.barrel(k, -0.9, 0.5) })
   kitAt(lighthouse.z).group(lighthouse.x, ground(lighthouse.x, lighthouse.z), lighthouse.z, 0, () => build.lightTower(kitAt(lighthouse.z)))
 
   const spots = finds.map((f) => {
@@ -89,7 +100,7 @@ function plan() {
     return at
   })
   const steps = doorsteps
-  return { steps, footprints, blocks: [...kits.values()].map((k) => {
+  return { steps, footprints, props, blocks: [...kits.values()].map((k) => {
     // Centre each block on itself, so nearer blocks are drawn first and hide the rest.
     const geometry = k.geometry(), centre = geometry.boundingSphere.center.clone()
     geometry.translate(-centre.x, -centre.y, -centre.z)

@@ -3,6 +3,7 @@ import { coralHues } from './coralShapes.js'
 import { CLOTH, CORAL, Kit, PLAIN, PLANKS, PLASTER, SAND, STONE, STRIPES } from './kit.js'
 import { album, family, PHOTO } from './memories.js'
 import { brass, chair, dark, faded, iron, pale, pick, pieces, trades, wood } from './pieces.js'
+import { leaf } from './buildings.js'
 import { graveyard } from './graves.js'
 import { cemetery, random } from './world.js'
 
@@ -40,13 +41,13 @@ function layout(r, five) {
   }
   const door = cells[0].x - front * (cells[0].w / 2 - 1.1)
   // What each room must keep clear, by wall and distance along it, measured from the middle of the room.
-  cells[0].open.push({ side: 'front', u: door - cells[0].x })
+  cells[0].open.push({ side: 'front', u: door - cells[0].x, way: true })
   for (const g of gaps) for (const i of [g.a, g.b]) { const c = cells[i]; c.open.push(g.axis === 'x' ? { side: g.at > c.x ? 'right' : 'left', u: g.u - c.z, inner: true } : { side: g.at > c.z ? 'front' : 'back', u: g.u - c.x, inner: true }) }
   return { w, d, h, cells, gaps, door }
 }
 
 /** Walls, floors and ceilings, and what the sea did to them. `open` houses have lost their roof. */
-function shell(k, r, { w, d, h, cells, gaps, door }, open) {
+function shell(k, r, { w, d, h, cells, gaps, door }, open, { state, id, paint, worn }) {
   const trim = pick(r, [dark, dark, '#4c5f5c', '#6d4a3c', '#7c7a5c', '#8d8468']), hues = shuffle(r, ['#cdbf98', '#b9c0a5', '#c9a98a', '#a9b3ae', '#c7b27c', '#b58f7a', '#8fa3a0', '#a7a07a', '#b7a0a0', '#93a07c'])
   const broken = (y) => 10.36 + (y - (h - 0.9)) / 3
   k.box('#a08c62', SAND, [0, -0.1, 0], [w, 0.2, d])
@@ -69,7 +70,7 @@ function shell(k, r, { w, d, h, cells, gaps, door }, open) {
       const along = side === 'back' || side === 'front', s = side === 'back' || side === 'left' ? -1 : 1, long = along ? c.w : c.d, off = s * ((along ? c.d : c.w) / 2 - 0.05)
       const slab = (color, kind, u, y, len, high, thick, out = 0) => k.box(color, kind, along ? [u, y, off - s * out] : [off - s * out, y, u], along ? [len, high, thick] : [thick, high, len])
       let from = -long / 2
-      const holes = c.open.filter((o) => o.side === side && o.inner).sort((p, q) => p.u - q.u)
+      const holes = c.open.filter((o) => o.side === side && (o.inner || o.way)).sort((p, q) => p.u - q.u)
       for (const o of [...holes, { u: long / 2 + GAP / 2 }]) {
         const to = o.u - GAP / 2, len = to - from
         if (len > 0.02) {
@@ -104,7 +105,17 @@ function shell(k, r, { w, d, h, cells, gaps, door }, open) {
   for (const g of gaps) if (r() < 0.55) { const e = pick(r, [-1, 1]), c = pick(r, faded); k.box(c, PLANKS, g.axis === 'x' ? [g.at + e * 0.56, HIGH / 2, g.u - GAP / 2 + 0.05] : [g.u - GAP / 2 + 0.05, HIGH / 2, g.at + e * 0.56], g.axis === 'x' ? [0.98, HIGH - 0.1, 0.07] : [0.07, HIGH - 0.1, 0.98]) }
   if (open) for (let i = 0; i < 4; i++) { const c = cells[i % 2 ? 0 : cells.length - 1]; k.box(dark, PLANKS, [c.x + (r() - 0.5) * (c.w - 2.8), 0.12 + (i > 1 ? 0.12 : 0), c.z + (r() - 0.5) * (c.d - 2.8)], [0.17, 1.7 + r() * 0.6, 0.14], [east, r() * 6, 0]) } // rafters, on the floor
   // the way out
-  k.box(pale, STONE, [door, 1.25, d / 2 - 0.1], [1.6, 2.5, 0.12]); k.box(pick(r, faded), PLANKS, [door, 1.1, d / 2 - 0.18], [1.2, 2.2, 0.1]); k.add('ball', brass, PLAIN, [door + 0.45, 1.1, d / 2 - 0.26], [0.06, 0.06, 0.06])
+pick(r, faded)
+  k.box(pale, STONE, [door, 0.06, d / 2 - 0.05], [1.3, 0.12, 0.3])
+  if (state === 'gone') k.group(door - 0.2, 0.05, d / 2 - 0.02, 0, () => { for (let i = 0; i < 2; i++) k.box(iron, PLAIN, [-0.38, 0.75 + i, -0.08], [0.1, 0.12, 0.05]) }) // only the hinges
+  else k.group(door + 0.57, state === 'crooked' ? 0 : -0.16, d / 2 - 0.12, Math.PI + (state === 'crooked' ? 0.35 : 0), () => k.group(0, 0, 0, 0, () => leaf(k, paint, state === 'broken' || (state === 'crooked' && id % 2 === 0) ? 11 + id % 3 : null, dark), null, state === 'crooked' ? [0, -0.08] : null))
+  // what has come down since: more in some homes than others
+  const q = random(id * 193 + 3)
+  for (const c of cells) for (let i = 0; i < Math.round(worn * 9); i++) {
+    const s = 0.08 + q() * 0.16, x = c.x + (q() < 0.5 ? -1 : 1) * (c.w / 2 - 0.25 - q() * 0.5), z = c.z + (q() - 0.5) * (c.d - 0.8)
+    if (i % 3) k.box(c.wall, PLASTER, [x, s * 0.18, z], [s * 2, s * 0.4, s * 1.5], [(q() - 0.5) * 0.2, q() * 3, (q() - 0.5) * 0.2])
+    else k.box(wood, PLANKS, [x, 0.04, z], [0.12, 0.05, 0.5 + q() * 0.6], [0, q() * 3, 0])
+  }
 }
 function lamp(k, r, x, z, h) {
   const style = Math.floor(r() * 4), drop = 0.45 + r() * 0.35, y = h - drop, c = pick(r, faded)
@@ -119,8 +130,10 @@ function rug(k, r, x, z) {
   k.group(x, 0, z, (r() - 0.5) * 0.8, () => [[1, 0.02, a], [0.82, 0.03, pale], [0.66, 0.04, b], [0.3, 0.05, a]].forEach(([s, y, c]) => (round ? k.add('tube', c, PLAIN, [0, y, 0], [d * 0.6 * s, 0.03, d * 0.6 * s]) : k.box(c, PLAIN, [0, y, 0], [w * s, 0.03, d * s]))))
 }
 
+// Too heavy, or fixed to the wall or the floor.
+const firm = new Set(['fireplace', 'bath', 'toilet', 'sink', 'stove', 'oven', 'seamap', 'starchart', 'nets', 'blackboard', 'tools', 'mirror', 'coats', 'aquarium', 'helm', 'press'])
 /** Finds each thing a place of its own: against a wall that has room for it, or out on the floor. Doorways stay clear. */
-function arrange(k, r, cell, h, wanted) {
+function arrange(k, r, cell, h, wanted, worn, q) {
   const { w, d, open, street, use } = cell, win = cell.win - cell.x, tall = [], placed = [], glass = street ? 'front' : 'back'
   const taken = open.map(({ side, u, inner }) => (!inner ? { x: u, z: d / 2 - 1.35, w: 1.5, d: 2.7 } : side === 'front' || side === 'back' ? { x: u, z: (side === 'front' ? 1 : -1) * (d / 2 - 0.5), w: 1.3, d: 1.1 } : { x: (side === 'right' ? 1 : -1) * (w / 2 - 0.5), z: u, w: 1.1, d: 1.3 }))
   const clash = (a) => taken.some((b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 0.06 && Math.abs(a.z - b.z) < (a.d + b.d) / 2 + 0.06)
@@ -144,7 +157,9 @@ function arrange(k, r, cell, h, wanted) {
       if (clash(spot)) continue
       taken.push(spot)
       if (side !== 'floor') tall.push({ side, u: side === 'back' || side === 'front' ? x : z, w: p.w, h: p.h })
-      k.group(x, 0, z, turn, () => p.make(k, r))
+      // A leg gives way and the whole thing settles into the silt on that side.
+      const sunk = !firm.has(name) && q() < worn * 0.55 ? (q() < 0.5 ? -1 : 1) * (0.05 + q() * 0.07) : 0
+      k.group(x, -Math.abs(Math.sin(sunk)) * p.w * 0.38, z, turn, () => { p.make(k, r); if (sunk) k.add('ball', silt, PLAIN, [-Math.sign(sunk) * p.w * 0.42, Math.abs(Math.sin(sunk)) * p.w * 0.3, p.free ? 0 : p.d / 2], [p.w * 0.3, 0.13, p.d * 0.45]) }, null, sunk ? [0, sunk] : null)
       placed.push({ name, use, x: cell.x + x, z: cell.z + z, turn })
       break
     }
@@ -230,10 +245,12 @@ export function furnish(door) {
   }
   const r = random(door.id * 977 + 13), k = new Kit(), tower = door.kind === 'bell'
   const f = family(door.id), [trade, own, spare] = trades[door.kind === 'workshop' ? 9 : (door.id * 8 + 3) % trades.length]
-  f.trade = trade
+  f.trade = door.kind === 'bell' ? 'ringing the bell' : trade
   k.notes = []; k.rests = []; k.pal = shuffle(r, faded).slice(0, 3)
   const plan = tower ? tall() : layout(r, r() < 0.6), { w, d, h, cells } = plan
-  shell(k, r, plan, door.open)
+  // Some homes got off lightly. The ones without a roof never do.
+  const q = random(door.id * 59 + 21), worn = door.open ? 0.8 + q() * 0.2 : 0.2 + q() * 0.7
+  shell(k, r, plan, door.open, { ...door, worn })
   let curios, placed = []
   const laid = cells.map((cell) => ({ cell, taken: [], tall: [], hung: [] }))
   if (tower) curios = belfry(k, r)
@@ -243,7 +260,7 @@ export function furnish(door) {
     laid.forEach((l) => k.group(l.cell.x, 0, l.cell.z, 0, () => {
       const { cell } = l, before = k.rests.length
       k.notes = []
-      const got = arrange(k, r, cell, h, wanted[cell.use])
+      const got = arrange(k, r, cell, h, wanted[cell.use], worn, q)
       l.taken = got.taken; l.tall = got.tall; placed.push(...got.placed)
       if (cell.use === 'bathroom') k.rests.length = before // nobody keeps photographs by the bath
       if (k.notes.length) curios.push(pick(r, k.notes))
@@ -260,14 +277,17 @@ export function furnish(door) {
     }))
   }
   const hang = tower ? laid : ['living', 'bedroom', 'living', 'kitchen', 'workroom'].map((use) => laid.find((l) => l.cell.use === use)).filter(Boolean)
-  const { photos, pictures } = scatter(k, r, h, hang, album(f, r, 6 + Math.floor(r() * 3)))
+  // The sea has been at all of them. A few came through it well; most have not.
+  const shots = album(f, r, 6 + Math.floor(r() * 3)).map((s) => { const luck = q(); return { ...s, rot: luck < 0.16 ? 0.12 + q() * 0.15 : 0.36 + q() * 0.34 + worn * 0.2 } })
+  const { photos, pictures } = scatter(k, r, h, hang, shots)
   // Rooms stand far from the town. Each has its own spot, so the damp and damage differ in every one.
   const home = new THREE.Vector3(400 + door.id * 23.7, -30, (door.id % 7) * 31.3), top = h - (h > 5 ? 2 : 0.4)
   // Where a swimmer can be: inside a room, or in the middle of a doorway.
   const areas = cells.map((c) => ({ x: [c.x0 + 0.38, c.x1 - 0.38], z: [c.z0 + 0.4, c.z1 - 0.4], y: [0.4, top] }))
   const ways = plan.gaps.map((g) => ({ rooms: [g.a, g.b], at: new THREE.Vector3(g.axis === 'x' ? g.at : g.u, 1.5, g.axis === 'x' ? g.u : g.at), x: g.axis === 'x' ? [g.at - 0.6, g.at + 0.6] : [g.u - 0.3, g.u + 0.3], z: g.axis === 'x' ? [g.u - 0.3, g.u + 0.3] : [g.at - 0.6, g.at + 0.6], y: [0.4, 1.95] }))
   return {
-    kind: trade, family: f.name, open: !!door.open, size: { w, d, h }, cells, areas, ways, placed, geometry: k.geometry(), pictures, photos, curios, home,
+    kind: trade, family: f.name, open: !!door.open, worn, size: { w, d, h }, cells, areas, ways, placed, geometry: k.geometry(), pictures, photos, curios, home,
+    gap: door.state === 'whole' ? null : { at: new THREE.Vector3(plan.door, 1.16, d / 2 - 0.02), street: true, gap: true }, // the street, seen through what is left of the front door
     panes: cells.map((c) => ({ at: new THREE.Vector3(c.win, 1.85, c.street ? d / 2 - 0.12 : -d / 2 + 0.12), street: c.street })),
     frame: new THREE.Matrix4().setPosition(home), start: [plan.door, 1.6, d / 2 - 0.85], turn: 0,
     bounds: { x: [-w / 2 + 0.38, w / 2 - 0.38], y: [0.4, top], z: [-d / 2 + 0.4, d / 2 - 0.4] },

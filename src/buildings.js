@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { coralHues } from './coralShapes.js'
+import { random } from './world.js'
 import { CLOTH, CONE_TILES, CORAL, GLASS, PLAIN, PLANKS, PLASTER, SAND, STONE, STRIPES, TILES } from './kit.js'
 
 const walls = ['#fbeed2', '#f5cfa8', '#efb596', '#d3e6da', '#f7de97', '#e3ebf0', '#ee9f86', '#f6e3dc']
@@ -9,7 +10,7 @@ const petals = coralHues, sand = '#a8946c', lumps = ['#8d8672', '#a39a7d', '#6f7
 const growths = ['staghorn', 'fan', 'table', 'brain', 'tubes']
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
 const wood = '#a8703f', darkWood = '#74492e', cream = '#fff6e2', stone = '#bcb0a2', iron = '#3d4c5c'
-const warm = '#ffcf6b', cold = '#3b83a0'
+const warm = '#ffcf6b', cold = '#3b83a0', empty = '#04151a', whole = '#527f8a' // how red the glass is tells the shader what is left of it
 
 const pick = (r, list) => list[Math.floor(r() * list.length)]
 
@@ -24,27 +25,58 @@ export function lantern(k, x, y, z, s = 1) {
   k.add('tube', darkWood, PLAIN, [x, y - 0.3 * s, z], [0.13 * s, 0.09 * s, 0.13 * s])
 }
 
+/** Damage has its own numbers, taken from where a thing stands, so the town's own never change. */
+const fate = (k, x, y, z) => { const p = new THREE.Vector3(x, y, z).applyMatrix4(k.stack.at(-1)); return random(Math.round(p.x * 91.7 + p.y * 37.3 + p.z * 53.9)) }
+
 function windowAt(k, r, x, y, z, trim, s = 1) {
+  const q = fate(k, x, y, z), state = q() // empty, boarded up, still whole, or, mostly, smashed
+  if (state < 0.26 && !k.mute && (!k.open || y < 2.4)) holes.push(k.stack.at(-1).clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)))
   k.box(cream, PLAIN, [x, y, z], [1.02 * s, 1.36 * s, 0.14])
-  k.box(r() < 0.2 ? warm : cold, GLASS, [x, y, z + 0.02], [0.8 * s, 1.14 * s, 0.16])
+  k.box(r() < 0.2 && state > 0.42 ? warm : state < 0.26 ? empty : state < 0.42 ? empty : state < 0.58 ? whole : cold, GLASS, [x, y, z + 0.02], [0.8 * s, 1.14 * s, 0.16])
   k.box(cream, PLAIN, [x, y - 0.74 * s, z + 0.12], [1.2 * s, 0.1, 0.36])
   if (r() < 0.7) for (const side of [-1, 1]) {
-    k.box(trim, PLANKS, [x + side * 0.76 * s, y, z + 0.1], [0.46 * s, 1.3 * s, 0.07], [0, side * -(0.1 + r() * 0.5), r() < 0.1 ? 0.14 : 0])
+    const ajar = side * -(0.1 + r() * 0.5), knock = r() < 0.1 ? 0.14 : 0, luck = q(), drop = 0.16 + q() * 0.2
+    if (luck < 0.3) continue // washed away
+    if (luck < 0.55) k.box(trim, PLANKS, [x + side * (0.76 + drop * 0.2) * s, y - drop * 0.35, z + 0.1], [0.46 * s, 1.3 * s, 0.07], [0, ajar * 0.4, side * drop]) // hanging by one hinge
+    else k.box(trim, PLANKS, [x + side * 0.76 * s, y, z + 0.1], [0.46 * s, 1.3 * s, 0.07], [0, ajar, knock])
   }
+  if (state >= 0.26 && state < 0.42) for (let i = 0, n = 2 + Math.floor(q() * 3); i < n; i++) k.box(i % 2 ? '#8d7355' : '#7a6248', PLANKS, [x + (q() - 0.5) * 0.08, y + ((i + 0.5) / n - 0.5) * 1.05 * s, z + 0.13 + i * 0.012], [1.16 * s, 0.2, 0.05], [0, 0, (q() - 0.5) * 0.4]) // somebody tried
   if (r() < 0.45) {
     k.box(wood, PLANKS, [x, y - 0.6 * s, z + 0.3], [1.05 * s, 0.24, 0.3])
     for (let i = 0; i < 5; i++) k.add('blob', i % 2 ? pick(r, petals) : '#5f7a48', i % 2 ? CORAL : PLAIN, [x + (i - 2) * 0.22 * s, y - 0.42 * s + r() * 0.1, z + 0.34], [0.15, 0.16, 0.14])
   }
 }
 
+/** What seventy winters of current have left of a front door. The same outside and in. */
+const state = (id) => { const v = random(id * 71 + 9)(); return v < 0.24 ? 'whole' : v < 0.46 ? 'crooked' : v < 0.74 ? 'broken' : 'gone' }
 /** Every door that opens. Filled while the town is being built; the leaves are drawn in Interiors.jsx. */
 export const doors = []
+/** Windows with no glass left in them at all, big enough to swim through. */
+export const holes = []
+
+/** A door leaf, hung at x = 0, in as many planks as it has kept. `k.box` colours are tinted later when `color` is white. */
+export function leaf(k, color, seed = null, brace = '#8d8d8d') {
+  const q = random(seed ?? 1), n = 5, w = 1.12 / n
+  if (seed === null) { k.box(color, PLANKS, [0.57, 1.38, 0], [1.12, 2.1, 0.1]); k.add('tube', color, PLANKS, [0.57, 2.42, 0], [0.56, 0.1, 0.52], [Math.PI / 2, 0, 0]) }
+  else {
+    const lost = 1 + Math.floor(q() * 3) // the hinge side holds on longest
+    for (let i = 0; i < n; i++) {
+      const x = 0.01 + (i + 0.5) * w, full = 2.43 + Math.sqrt(Math.max(0, 0.27 - (x - 0.57) ** 2)) * 0.9
+      const foot = 0.33 + (i ? q() * 0.45 : 0), top = i === lost ? 0.95 + q() * 0.3 : i === 4 ? full - q() * 0.8 : full
+      k.box(color, PLANKS, [x, (foot + top) / 2, 0], [w - 0.02, top - foot, 0.1])
+      if (i === lost) k.add('taper', color, PLANKS, [x - 0.03, top + 0.1, 0], [0.07, 0.24, 0.04]) // snapped, not sawn
+    }
+  }
+  for (const y of [0.88, 1.75]) k.box(brace, PLAIN, [0.57, y, 0.06], [1.05, 0.13, 0.05])
+  if (seed === null) k.box('#4c6a70', GLASS, [0.57, 2.12, 0.02], [0.4, 0.4, 0.12])
+  k.add('blob', '#ffe9b0', PLAIN, [1, 1.32, 0.1], [0.07, 0.07, 0.07])
+}
 
 function doorAt(k, r, x, z, paint, kind) {
   const { decay } = k
   k.decay = null // doorways outlast their houses
   k.doorX = x
-  doors.push({ id: doors.length, kind, paint, open: !kind && !!k.open, matrix: k.stack.at(-1).clone().multiply(new THREE.Matrix4().makeTranslation(x, 0, z)) })
+  doors.push({ id: doors.length, kind, paint, state: state(doors.length), open: !kind && !!k.open, matrix: k.stack.at(-1).clone().multiply(new THREE.Matrix4().makeTranslation(x, 0, z)) })
   k.box(cream, STONE, [x, 1.42, z], [1.5, 2.3, 0.2])
   k.add('arch', cream, PLAIN, [x, 2.45, z + 0.03], [0.68, 0.62, 0.7])
   k.add('tube', '#10191a', PLAIN, [x, 2.42, z + 0.01], [0.6, 0.2, 0.55], [Math.PI / 2, 0, 0]) // the dark behind the door

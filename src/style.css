@@ -27,7 +27,7 @@ header p { margin-top: 0.9rem; font-weight: 600; }
 }
 .note:focus-visible { outline: 3px solid #e2553c; outline-offset: 3px; }
 .note.photo { width: min(27rem, calc(100vw - 2.5rem)); padding: 0.7rem 0.7rem 0.9rem; color: #43382a; background: #e6dabb; border-radius: 3px 6px 4px 7px; box-shadow: 0 3px 0 #a8976a, 0 14px 40px rgb(12 36 34 / 0.55); rotate: -1.2deg; }
-.note.photo img { display: block; width: 100%; margin-bottom: 0.6rem; }
+.note.photo canvas { aspect-ratio: 4 / 3; height: auto; display: block; width: 100%; margin-bottom: 0.6rem; }
 @keyframes float-up { from { opacity: 0; transform: translateY(1.2rem) rotate(-1deg); } }
 .tally { position: fixed; top: 1.4rem; right: 1.6rem; font-weight: 600; font-size: 1.15rem; pointer-events: none; text-shadow: 0 0 3px rgb(18 72 128 / 0.8), 0 1px 12px rgb(18 72 128 / 0.85); }
 .veil { position: fixed; inset: 0; background: #101a19; opacity: 0; pointer-events: none; }

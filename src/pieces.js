@@ -97,11 +97,11 @@ export const pieces = {
   // ---- cooking and eating ----
   stove: { w: 1.3, d: 0.85, h: 2.4, make(k, r) {
     k.box(iron, PLAIN, [0, 0.5, 0.4], [1.2, 1, 0.8]); k.box(ink, PLAIN, [0, 0.45, 0.81], [0.7, 0.45, 0.04]); k.add('tube', iron, PLAIN, [-0.4, 1.8, 0.2], [0.13, 1.7, 0.13]); k.add('taper', '#7e4f3c', PLAIN, [0.25, 1.16, 0.4], [0.24, 0.3, 0.24], [Math.PI, 0, 0]); k.box(wood, PLAIN, [0.45, 1.45, 0.4], [0.03, 0.6, 0.03], [0, 0, -0.5])
-    note(k, r, 0.25, 1.35, 0.45, 'A pan of soup, set hard as slate. The spoon still stands up in it.', 'A kettle that whistled two notes. The whole street set its clocks by it.', 'The oven door is shut. It smells, faintly, of nothing but salt.')
+    note(k, r, 0.25, 1.35, 0.45, 'A pan of soup, set hard as slate. The spoon still stands up in it.', 'A kettle that whistled two notes. The whole street set its clocks by it.', 'The oven door is shut. Whatever was inside has long since dissolved.')
   } },
   sink: { w: 1.9, d: 0.75, h: 1, make(k, r) {
     k.box(tone(k, r), PLANKS, [0, 0.42, 0.35], [1.8, 0.85, 0.7]); k.box(pale, PLAIN, [0, 0.88, 0.35], [1.9, 0.08, 0.76]); k.box('#7d918c', PLAIN, [0.1, 0.93, 0.38], [0.8, 0.03, 0.45]); k.box(brass, PLAIN, [0.1, 1.08, 0.12], [0.04, 0.3, 0.04]); k.box(brass, PLAIN, [0.1, 1.22, 0.2], [0.04, 0.04, 0.2]); for (let i = 0; i < 4; i++) plate(k, -0.65, 0.92 + i * 0.03, 0.36); rest(k, 0.72, 0.93, 0.3)
-    note(k, r, 0.1, 1.15, 0.25, 'The tap still drips. It is only being polite.', 'Four plates washed, one left to soak.')
+    note(k, r, 0.1, 1.15, 0.25, 'The tap was left dripping. It hardly matters now.', 'Four plates washed, one left to soak.')
   } },
   dresser: { w: 1.7, d: 0.6, h: 2.2, make(k, r) {
     k.box(tone(k, r), PLANKS, [0, 0.45, 0.28], [1.6, 0.9, 0.54]); for (const s of [-0.4, 0.4]) k.box(brass, PLAIN, [s, 0.6, 0.57], [0.12, 0.04, 0.03]); k.box(dark, PLANKS, [0, 1.5, 0.06], [1.6, 1.3, 0.06])
@@ -151,7 +151,7 @@ export const pieces = {
   cello: { free: true, w: 0.9, d: 0.7, make(k, r) { const c = pick(r, ['#8a4f33', '#7a5a35']); k.group(0, 0, 0, 0, () => { k.add('ball', c, PLAIN, [0, 0.55, 0], [0.42, 0.45, 0.16]); k.add('ball', c, PLAIN, [0, 1.12, 0], [0.31, 0.32, 0.15]); k.box(dark, PLAIN, [0, 1.7, 0.06], [0.08, 1, 0.06]); k.box(ink, PLAIN, [0, 0.95, 0.17], [0.05, 1, 0.02]) }, null, [-0.18, 0.12]); note(k, r, 0, 1, 0.2, 'One string left. It hums when the current comes in under the door.', 'The cello was rescued from the ground floor twice. The third time, they let it swim.') } },
   gramophone: { w: 0.8, d: 0.75, h: 1.7, make(k, r) { k.group(0, 0, 0, 0, () => desk(k, 0.7, 0.7)); k.box(dark, PLANKS, [0, 0.95, 0.35], [0.5, 0.22, 0.5]); k.add('tube', ink, PLAIN, [0, 1.08, 0.35], [0.21, 0.03, 0.21]); k.add('cone', brass, PLAIN, [0.12, 1.45, 0.3], [0.32, 0.55, 0.32], [Math.PI - 0.4, 0, 0.5]); note(k, r, 0, 1.2, 0.45, 'The record is still on. If you hold very still, you can nearly hear the sea in it. It is the sea.', 'A stack of waltzes, and one record labelled “not when Grandmother is visiting”.') } },
   radio: { w: 0.9, d: 0.5, h: 1.2, make(k, r) { k.group(0, 0, 0, 0, () => desk(k, 0.85, 0.5, 0.65)); k.box(wood, PLANKS, [0, 0.9, 0.26], [0.7, 0.45, 0.32]); k.add('tube', '#a99468', PLAIN, [-0.15, 0.92, 0.43], [0.14, 0.03, 0.14], [east, 0, 0]); for (const y of [0.82, 1]) k.add('tube', brass, PLAIN, [0.2, y, 0.44], [0.04, 0.05, 0.04], [east, 0, 0]); note(k, r, 0, 0.95, 0.5, 'The dial is set to the shipping forecast. It was never wrong, they said. Not even at the end.', 'The radio was the first on the street. Eleven people used to fit in this room.') } },
-  bookcase: shelves('books', 1.7, 4, 'A whole shelf of sea stories. The margins say “not quite” in pencil.', 'Between two books: a pressed flower and a bus ticket, keeping each other company.', 'Library books, very slightly overdue.'),
+  bookcase: shelves('books', 1.7, 4, 'A whole shelf of sea stories. The margins say “not quite” in pencil.', 'Between two books: a pressed flower and a tram ticket, keeping each other company.', 'Library books, very slightly overdue.'),
   lowbooks: shelves('books', 1.3, 2, 'An encyclopedia, A to S. Nobody here ever knew about tortoises.', 'Diaries, one for each year. The last is mostly about the weather.'),
   jars: shelves('jars', 1.5, 4, 'Jam, in rows, by summer. The best years are nearly gone.', 'Pickled lemons. They have outlasted everybody.'),
   potshelf: shelves('pots', 1.6, 3, 'Every pot has a thumbprint in the base, all the same thumb.', 'Seconds, chipped or crooked. These were the ones that got kept.'),
