@@ -14,6 +14,16 @@ const grain = (() => {
   return t
 })()
 
+/** The same noise the shaders see, for placing things on what is left of a wall. */
+export function noiseAt(x, y, z) {
+  const { data } = grain.image, at = (a, b, c) => data[(((c & 31) * 32 + (b & 31)) * 32 + (a & 31)) * 4] / 255
+  const i = [x, y, z].map(Math.floor), [u, v, w] = [x, y, z].map((n, k) => { const f = n - i[k]; return f * f * (3 - 2 * f) })
+  const mix = (a, b, t) => a + (b - a) * t, [a, b, c] = i
+  return mix(
+    mix(mix(at(a, b, c), at(a + 1, b, c), u), mix(at(a, b + 1, c), at(a + 1, b + 1, c), u), v),
+    mix(mix(at(a, b, c + 1), at(a + 1, b, c + 1), u), mix(at(a, b + 1, c + 1), at(a + 1, b + 1, c + 1), u), v), w)
+}
+
 // Shared by every material, so changing one value repaints the whole world.
 export const shared = {
   uTime: { value: 0 },
@@ -92,7 +102,7 @@ export const common = /* glsl */ `
     vec3 ray = world - cameraPosition;
     float d = length(ray);
     vec3 dir = ray / d;
-    if (cameraPosition.y < 0.) return mix(waterTone(dir), col, exp(-pow(d * .0165, 1.4)));
+    if (cameraPosition.y < 0.) return mix(waterTone(dir), col, exp(-pow(d * .0195, 1.4)));
     if (world.y < 0.) {
       float wet = d * -world.y / (cameraPosition.y - world.y);
       return mix(uMid, col, exp(-wet * .05));
@@ -142,8 +152,9 @@ export function paint({ color = '#ffffff', vertexColors = false, uniforms = {}, 
         vec3 N = normalize(vNormalW);
         if (!gl_FrontFacing) N = -N;
         vec3 base = uColor * vTint;
+        float wear = 1.;
         ${tint}
-        ${aged ? 'base = weather(base, vWorld, N);' : ''}
+        ${aged ? 'base = mix(base, weather(base, vWorld, N), wear);' : ''}
         vec4 bristle = noise4(vWorld * vec3(3.6, 3., 3.6));
         float brush = (noise3(vWorld * .9) - .5) * .6 + (bristle.r - .5) * .4;
         float light = dot(N, uSun) + brush * .4;

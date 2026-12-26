@@ -1,9 +1,9 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { coralHues, corals } from './coralShapes.js'
 import { common, paint, shared } from './paint.js'
-import { ground, random, streetGLSL, streetX, wide } from './world.js'
+import { ground, live, random, streetGLSL, streetX, wide } from './world.js'
 
 export function Sky() {
   const ref = useRef()
@@ -24,7 +24,7 @@ export function Sky() {
         #include <colorspace_fragment>
       }`,
   }), [])
-  useFrame(({ camera }) => ref.current.position.copy(camera.position))
+  useFrame(() => ref.current.position.copy(live.eye))
   return <mesh ref={ref} material={material} renderOrder={-10} frustumCulled={false}><sphereGeometry args={[450, 32, 24]} /></mesh>
 }
 
@@ -68,8 +68,8 @@ export function Clouds() {
     m.frustumCulled = false
     return m
   }, [])
-  useFrame(({ camera, clock }) => {
-    ref.current.visible = camera.position.y > -1
+  useFrame(({ clock }) => {
+    ref.current.visible = live.eye.y > -1
     ref.current.position.x = Math.sin(clock.elapsedTime * 0.012) * 14
   })
   return <primitive ref={ref} object={mesh} />
@@ -148,7 +148,7 @@ export function Water() {
     return [g, m]
   }, [])
   // The surface is in front of the town from above, and behind it from below.
-  useFrame(({ camera }) => { ref.current.renderOrder = camera.position.y > 0 ? 10 : -5 })
+  useFrame(() => { ref.current.renderOrder = live.eye.y > 0 ? 10 : -5 })
   return <mesh ref={ref} geometry={geometry} material={material} frustumCulled={false} />
 }
 
@@ -160,21 +160,22 @@ export function Seabed() {
     for (let i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i)))
     g.computeVertexNormals()
     return [g, paint({
-      uniforms: Object.fromEntries(Object.entries({
-        uSand: '#f3dca0', uSandDark: '#dcb77c', uMoss: '#5fae6e', uMossDark: '#2f8a6c', uStone: '#e9dcc6', uGap: '#a98f86',
-      }).map(([k, hex]) => [k, { value: new THREE.Color(hex) }])),
-      head: `uniform vec3 uSand, uSandDark, uMoss, uMossDark, uStone, uGap;${streetGLSL}`,
+      color: '#b09a70',
+      aged: false,
       tint: `
         vec2 q = vWorld.xz;
-        float rough = (noise3(vec3(q * 1.7, 2.)) - .5) * .22;
-        base = mix(uSand, uSandDark, step(.56, noise3(vec3(q * vec2(.22, .5), 4.)) + rough));
-        float green = noise3(vec3(q * .11, 9.)) + rough;
-        base = mix(base, uMoss, step(.5, green));
-        base = mix(base, uMossDark, step(.6, green) * step(.45, noise3(vec3(q * 1.1, 6.))));
-        float side = abs(q.x - streetX(q.y)) + rough * 4.;
-        float road = step(side, 4.1 + wide(q.y)) * step(-96., q.y) * step(q.y, 57.);
-        vec3 stone = uStone * (.86 + .2 * noise3(vec3(floor(q * .9), 1.)));
-        base = mix(base, mix(uGap, stone, smoothstep(.08, .14, cells(q * .95, 0.))), road);`,
+        float broad = noise3(vec3(q * .16, 4.)) + (noise3(vec3(q * .9, 2.)) - .5) * .3;
+        base = mix(base, vec3(.29, .235, .135), step(.55, broad));
+        base = mix(base, vec3(.235, .205, .12), step(.72, broad));
+        // ridges combed into the sand by the tide
+        float comb = sin((q.x * .45 + q.y) * 3.4 + noise3(vec3(q * .35, 7.)) * 11.);
+        base *= 1. - .17 * step(.5, comb) * step(.3, noise3(vec3(q * .3, 1.)));
+        base *= 1. + .13 * step(comb, -.72);
+        // broken shell, grit and small stones
+        vec2 id = floor(q * 2.6), f = fract(q * 2.6) - .5;
+        vec3 chance = texture(uNoise, (vec3(id, 12.) + .5) / 32.).rgb;
+        float bit = step(length((f - (chance.xy - .5) * .6) * vec2(1., 1.5)), .05 + chance.y * .13) * step(.62, chance.z);
+        base = mix(base, mix(vec3(.62, .55, .42), vec3(.12, .12, .1), step(.8, chance.z)), bit);`,
     })]
   }, [])
   return <mesh geometry={geometry} material={material} />
@@ -184,25 +185,12 @@ export function Seabed() {
 export function Reef() {
   const meshes = useMemo(() => {
     const r = random(21)
-    const branches = []
-    const grow = (at, dir, length, width, depth) => {
-      const end = at.clone().addScaledVector(dir, length)
-      const g = new THREE.CylinderGeometry(width * 0.72, width, length, 5, 1, true).translate(0, length / 2, 0)
-      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir)).translate(at.x, at.y, at.z)
-      branches.push(g, new THREE.IcosahedronGeometry(width * 0.8, 0).translate(end.x, end.y, end.z).deleteAttribute('uv'))
-      if (depth) for (let i = 0; i < 3; i++) {
-        const next = dir.clone().add(new THREE.Vector3(r() - 0.5, r() * 0.35, r() - 0.5).multiplyScalar(2.3)).normalize()
-        grow(end, next, length * 0.86, width * 0.76, depth - 1)
-      }
-    }
-    grow(new THREE.Vector3(), new THREE.Vector3(0, 1, 0), 0.5, 0.14, 3)
-    const coral = mergeGeometries(branches.map((g) => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute('uv'); return n }))
     const rock = new THREE.IcosahedronGeometry(1, 3)
     const bumpy = 'pos += normal * (noise3(position * 1.7 + (instanceMatrix * vec4(0., 0., 0., 1.)).xyz) - .5) * .7;'
     const mossy = 'base = mix(base, vec3(.13, .42, .22), step(.62, N.y + (noise3(vWorld * 2.4) - .5) * .7));'
     const kinds = [
       { geo: rock, mat: paint({ deform: bumpy, tint: mossy }), hues: ['#8f8fa8', '#a79a9c', '#7f93a6'], n: 210, size: [0.7, 3.1], squash: 0.75 },
-      { geo: coral, mat: paint(), hues: ['#f0746a', '#f6a35c', '#e86a92', '#f5cf6a'], n: 170, size: [0.7, 1.9], squash: 1 },
+      { geo: corals.staghorn, mat: paint({ aged: false }), hues: coralHues, n: 170, size: [0.7, 1.9], squash: 1 },
       { geo: new THREE.SphereGeometry(1, 18, 12), mat: paint({ tint: 'base *= 1. - .22 * step(.6, noise3(vLocal * 7.));' }), hues: ['#f2b6a0', '#c79ad6', '#f4d684', '#ef8f86'], n: 190, size: [0.25, 0.75], squash: 0.8 },
     ]
     const groups = Array.from({ length: 95 }, () => [(r() - 0.5) * 110, 92 - r() * 210])
@@ -231,7 +219,7 @@ export function Reef() {
     })
   }, [])
   const ref = useRef()
-  useFrame(({ camera }) => { ref.current.visible = camera.position.y < 0.5 })
+  useFrame(() => { ref.current.visible = live.eye.y < 0.5 })
   return <group ref={ref}>{meshes.map((m, i) => <primitive key={i} object={m} />)}</group>
 }
 
@@ -280,7 +268,7 @@ export function Weed() {
     m.frustumCulled = false
     return m
   }, [])
-  useFrame(({ camera }) => { mesh.visible = camera.position.y < 0.5 })
+  useFrame(() => { mesh.visible = live.eye.y < 0.5 })
   return <primitive object={mesh} />
 }
 

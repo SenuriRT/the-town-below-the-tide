@@ -1,14 +1,15 @@
-import { paint } from './paint.js'
+import * as THREE from 'three'
+import { noiseAt, paint } from './paint.js'
 
 /** Draws plaster, tiles, stone, planks and cloth by hand, all long past their best. */
 export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
-  return paint({
+  const material = paint({
     vertexColors: true,
     uniforms,
-    head: `varying float vKind; varying vec3 vAt;${head}`,
-    vertexHead: 'attribute float aKind; attribute vec3 aAt;',
+    head: `varying float vKind, vRuin; varying vec3 vAt;${head}`,
+    vertexHead: 'attribute float aKind, aRuin; attribute vec3 aAt;',
     deform: `
-      vKind = aKind; vAt = aAt;
+      vRuin = aRuin; vKind = aKind; vAt = aAt;
       if (aKind > 5.5 && aKind < 6.5) {
         float loose = .5 - aAt.y;
         pos.z += sin(uTime * 1.3 + (modelMatrix * vec4(position, 1.)).x * .8) * loose * .34;
@@ -16,8 +17,16 @@ export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
       }`,
     tint: `
       float kind = floor(vKind + .5);
+      // Whatever the sea has already taken. Kept in step with ruinAt() below.
+      float gone = 0.;
+      if (vRuin > .001) {
+        gone = noise3(vWorld * .42 + 11.) * .72 + noise3(vWorld * 1.9) * .2 + noise3(vWorld * 6.) * .08 + vRuin;
+        if (gone > 1.) discard;
+      }
+      if (kind == 6. && noise3(vec3(vAt.x * 5., vAt.y * 2., floor(vWorld.z))) * .95 > vAt.y + .82) discard; // tatters
       float scuff = noise3(vWorld * vec3(1.1, .8, 1.1)) + (noise3(vWorld * 5.) - .5) * .22;
       if (kind == 0.) {
+        scuff = max(scuff, step(.9, gone));
         base = mix(base, base * vec3(.9, .86, .84), step(.6, scuff));
         // old bricks where the plaster has fallen away
         vec2 b = vec2(vAt.x + vAt.z, vAt.y) * vec2(1.9, 4.2); b.x += .5 * mod(floor(b.y), 2.);
@@ -30,7 +39,9 @@ export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
         float shine = step(.12, vAt.x + vAt.y * .8 + .1) * step(vAt.x + vAt.y * .8 + .1, .34);
         base = mix(base, base * 1.5 + .05, shine * (1. - lit));
         float bar = max(step(abs(vAt.x), .05), step(abs(vAt.y - .08), .035));
-        base = mix(base, vec3(.95, .9, .78), bar);
+        float smashed = step(.47, noise3(vWorld * vec3(2.4, 1.9, 2.4) + 5.));
+        base = mix(base, vec3(.02, .03, .03), smashed);
+        base = mix(base, vec3(.95, .9, .78), bar * step(noise3(vWorld * 1.7), .62));
       } else if (kind == 2. || kind == 7.) {
         vec2 t = kind == 2. ? vec2(vAt.z * 2.4, vAt.x * 2.1) : vec2(atan(vAt.x, vAt.z) * 5., vAt.y * 2.6);
         t.x += .5 * mod(floor(t.y), 2.);
@@ -48,11 +59,25 @@ export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
       } else if (kind == 5.) {
         base = mix(base, vec3(1., .94, .82), step(.5, fract((vAt.x + vAt.z) * 1.15)));
       }
-      if (kind != 1. && kind != 6.) { // the sea has started a garden
+      else if (kind == 9.) {
+        float r = sin((vWorld.x * .5 + vWorld.z) * 5. + noise3(vWorld * .8) * 9.);
+        base *= 1. - .13 * step(.35, r);
+        wear = .25;
+      } else if (kind == 10.) {
+        base *= .82 + .36 * smoothstep(0., .8, length(vAt)) - .16 * step(.6, noise3(vAt * 13.));
+        wear = .12;
+      }
+      if (kind != 1. && kind != 6. && kind < 9.) { // the sea has started a garden
         float grow = noise3(vWorld * .55 + 7.) + (noise3(vWorld * 3.1) - .5) * .35;
         base = mix(base, vec3(.13, .21, .10), step(.86 - max(vNormalW.y, 0.) * .3, grow));
         base = mix(base, vec3(.27, .30, .11), step(1.0 - max(vNormalW.y, 0.) * .3, grow));
       }`,
-    shade,
+    shade: `if (!gl_FrontFacing) col *= .4;\n${shade}`,
   })
+  material.side = THREE.DoubleSide // through a hole you see the far wall
+  return material
 }
+
+/** How far gone a point is; above 1 there is nothing there. */
+export const ruinAt = (x, y, z, ruin) =>
+  ruin <= 0.001 ? 0 : noiseAt(x * 0.42 + 11, y * 0.42 + 11, z * 0.42 + 11) * 0.72 + noiseAt(x * 1.9, y * 1.9, z * 1.9) * 0.2 + noiseAt(x * 6, y * 6, z * 6) * 0.08 + ruin

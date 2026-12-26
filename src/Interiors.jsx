@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { cursor } from './controls.js'
 import { GLASS, Kit, PLAIN, PLANKS } from './kit.js'
 import { doors } from './buildings.js'
 import { common, shared } from './paint.js'
@@ -13,6 +14,7 @@ import { live, random, streetX, wide } from './world.js'
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
 const { clamp, damp, smoothstep } = THREE.MathUtils
 const UP = new THREE.Vector3(0, 1, 0)
+const PANE = new THREE.Vector3(0.9, 1.85, -ROOM.d / 2 + 0.05) // the middle of a room's window
 const REACH = 15 // how close a door must be before the button offers it
 
 let nearest = null
@@ -21,9 +23,24 @@ export const enter = (door) => {
   if (live.visit) return
   live.visit = { door, phase: 'in', t: 0 }
   document.documentElement.classList.add('visiting')
-  document.body.style.cursor = ''
+  cursor('')
 }
 export const leave = () => { if (live.visit?.phase === 'room') live.visit = { ...live.visit, phase: 'closing', t: 0 } }
+
+/** Glides up to a point in the room and turns to face it. Everything here is in the room's own space. */
+const place = { at: new THREE.Vector3(), goal: new THREE.Vector3(), room: null }
+const hold = (v, { x, y, z }) => v.set(clamp(v.x, ...x), clamp(v.y, ...y), clamp(v.z, ...z))
+function approach(world, near = 0.95) {
+  if (live.visit?.phase !== 'room') return
+  const point = world.clone().applyMatrix4(place.room.frame.clone().invert())
+  const back = place.at.clone().sub(point)
+  place.goal.copy(point).addScaledVector(back.normalize(), Math.min(near, place.at.distanceTo(point)))
+  hold(place.goal, place.room.bounds)
+  const to = point.sub(place.goal)
+  if (to.length() < 0.15) return
+  const yaw = Math.atan2(-to.x, -to.z), turn = Math.PI * 2
+  live.lookGoal.set(yaw + Math.round((live.look.x - yaw) / turn) * turn, clamp(Math.atan2(to.y, Math.hypot(to.x, to.z)), -1.3, 1.3))
+}
 
 const facing = (direction) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), direction, UP))
 
@@ -52,6 +69,7 @@ function useLeaves() {
       place.angle = angle
       hinge.makeTranslation(-0.57, 0, 0.12)
       swing.makeRotationY(-angle)
+      if (place.kind === 'tram') swing.makeScale(0, 0, 0) // its door is long gone
       mesh.setMatrixAt(place.id, new THREE.Matrix4().multiplyMatrices(place.matrix, hinge).multiply(swing))
       mesh.instanceMatrix.needsUpdate = true
     }
@@ -75,10 +93,9 @@ const daylight = `
   if (floor(vKind + .5) == 1. && vTint.g > .5) room = base * vec3(2.3, 2.5, 1.9);
   col = room;`
 
-function Room({ room, onNote }) {
+function Furnished({ room }) {
   const material = useMemo(() => townMaterial({ shade: daylight, head: 'uniform vec3 uHome;', uniforms: { uHome: { value: room.home } } }), [room])
-  const { geometry, curios } = room
-  const spots = useMemo(() => curios.map((c) => c.at.clone().add(room.home)), [curios, room]) // sparkles use world positions
+  const { geometry } = room
   const [beam, light, motes, dust] = useMemo(() => {
     // The beam is the window's outline, stretched down along the light.
     const z = -ROOM.d / 2 + 0.1, long = 2.9, w = 0.72, h = 0.65, points = [], reach = []
@@ -104,19 +121,111 @@ function Room({ room, onNote }) {
   useEffect(() => () => [beam, light, motes, dust, material].forEach((x) => x.dispose()), [beam, light, motes, dust, material])
   return (
     <group position={room.home}>
-      <mesh geometry={geometry} material={material} />
+      <mesh geometry={geometry} material={material} onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.point) } }} />
+      {/* open water, seen through whatever has fallen in */}
+      <mesh position-y={3}><sphereGeometry args={[16, 16, 10]} /><meshBasicMaterial color="#4d7768" side={THREE.BackSide} fog={false} /></mesh>
       <mesh geometry={beam} material={light} renderOrder={5} />
       <points geometry={motes} material={dust} renderOrder={6} />
+    </group>
+  )
+}
+
+function Room({ room, walls, onNote }) {
+  const { curios, frame } = room
+  const spots = useMemo(() => curios.map((c) => c.at.clone().applyMatrix4(frame)), [curios, frame])
+  // The tram is part of the town, so ask the town what was clicked.
+  const lookCloser = (e) => {
+    if (e.delta >= 8) return
+    e.stopPropagation()
+    const [hit] = new THREE.Raycaster(e.ray.origin, e.ray.direction, 0.1, 7).intersectObjects(walls)
+    if (hit) approach(hit.point, 1.25)
+  }
+  return (
+    <>
+      {room.inPlace
+        ? <mesh position={place.at.clone().applyMatrix4(frame)} onClick={lookCloser}><sphereGeometry args={[14, 12, 8]} /><meshBasicMaterial visible={false} side={THREE.BackSide} /></mesh>
+        : <Furnished room={room} />}
       <Sparkles spots={spots} lift={0.12} />
       {curios.map((c, i) => (
-        <mesh key={i} position={c.at}
-          onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); onNote(c.text) } }}
-          onPointerOver={() => { document.body.style.cursor = 'pointer' }} onPointerOut={() => { document.body.style.cursor = '' }}>
-          <sphereGeometry args={[0.42, 8, 6]} />
+        <mesh key={i} position={spots[i]}
+          onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(spots[i], 0.9); onNote(c.text) } }}
+          onPointerOver={() => cursor('pointer')} onPointerOut={() => cursor('')}>
+          <sphereGeometry args={[room.inPlace ? 0.3 : 0.42, 8, 6]} />
           <meshBasicMaterial visible={false} />
         </mesh>
       ))}
-    </group>
+    </>
+  )
+}
+
+/**
+ * The view from a room's window is the real street, drawn from where the window would be:
+ * a second camera stands outside, matching every move you make in here.
+ */
+function Outlook({ room, door, outside, leaves, indoors }) {
+  const { gl, scene, camera, size, viewport } = useThree()
+  const pane = useRef()
+  const kit = useMemo(() => {
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+    const eye = new THREE.PerspectiveCamera()
+    eye.matrixAutoUpdate = false
+    const spot = door.at.clone().addScaledVector(door.out, 0.55)
+    spot.y += 1.9 // upstairs, looking down the street
+    const across = new THREE.Matrix4().makeRotationY(Math.atan2(-door.out.x, -door.out.z)).setPosition(spot)
+      .multiply(new THREE.Matrix4().makeTranslation(-PANE.x, -PANE.y, -PANE.z)).multiply(room.frame.clone().invert())
+    const material = new THREE.ShaderMaterial({
+      uniforms: { ...shared, uView: { value: target.texture }, uSize: { value: new THREE.Vector2() } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `${common} uniform sampler2D uView; uniform vec2 uSize; varying vec2 vUv;
+        void main() {
+          vec3 col = texture2D(uView, gl_FragCoord.xy / uSize).rgb * 1.3 + .015;
+          // most of the glass is gone; what is left has clouded over
+          vec2 p = vUv * vec2(1.44, 1.3);
+          float rim = min(min(vUv.x, 1. - vUv.x) * 1.44, min(vUv.y, 1. - vUv.y) * 1.3);
+          float shard = step(rim, noise3(vec3(p * 4.5, 3.)) * .34 - .04);
+          float cloud = noise3(vec3(p * 9., 8.));
+          col = mix(col, col * .55 + vec3(.13, .17, .1) * (.6 + cloud * .7), shard);
+          gl_FragColor = vec4(col, 1.);
+          #include <colorspace_fragment>
+        }`,
+    })
+    return { target, eye, spot, across, material, plane: new THREE.Plane(), clip: new THREE.Vector4(), q: new THREE.Vector4() }
+  }, [room, door])
+  useEffect(() => () => { kit.target.dispose(); kit.material.dispose() }, [kit])
+
+  useFrame(() => {
+    const { target, eye, across, plane, clip, q } = kit
+    eye.matrix.multiplyMatrices(across, camera.matrixWorld)
+    live.eye.setFromMatrixPosition(eye.matrix)
+    const w = Math.round(size.width * viewport.dpr), h = Math.round(size.height * viewport.dpr)
+    kit.material.uniforms.uSize.value.set(w, h)
+    const seen = pane.current.getWorldPosition(new THREE.Vector3()).project(camera)
+    if (seen.z > 1 && camera.position.distanceTo(pane.current.position) > 1.5) return // it is behind us
+    target.setSize(Math.round(w * 0.6), Math.round(h * 0.6))
+    eye.projectionMatrix.copy(camera.projectionMatrix)
+    eye.updateMatrixWorld(true)
+    // Start drawing at the window itself, so the house's own walls don't block the view.
+    plane.setFromNormalAndCoplanarPoint(door.out, kit.spot).applyMatrix4(eye.matrixWorldInverse)
+    clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant)
+    const e = eye.projectionMatrix.elements
+    q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14])
+    clip.multiplyScalar(2 / clip.dot(q))
+    e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1; e[14] = clip.w
+    eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert()
+    outside.current.visible = leaves.visible = true
+    indoors.current.visible = false
+    gl.setRenderTarget(target)
+    gl.render(scene, eye)
+    gl.setRenderTarget(null)
+    outside.current.visible = leaves.visible = false
+    indoors.current.visible = true
+  }, 0.5)
+  const at = useMemo(() => PANE.clone().applyMatrix4(room.frame), [room])
+  return (
+    <mesh ref={pane} position={at} material={kit.material} onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.point, 0.5) } }}
+      onPointerOver={() => cursor('zoom-in')} onPointerOut={() => cursor('')}>
+      <planeGeometry args={[1.44, 1.3]} />
+    </mesh>
   )
 }
 
@@ -124,7 +233,7 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
   const { mesh, places, setAngle } = useLeaves()
   const { camera } = useThree()
   const start = useRef({ at: new THREE.Vector3(), turn: new THREE.Quaternion() })
-  const place = useRef({ x: 0, y: 1.6, z: 2 }) // where we float inside the room
+  const indoorsRef = useRef()
   const hovered = useRef(-1)
   const tick = useRef(0)
   const walls = useMemo(() => town().blocks.map(({ geometry, centre }) => {
@@ -153,36 +262,44 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
     if (v) {
       v.t += dt
       if (v.phase === 'in') {
-        if (!v.began) { v.began = true; nearest = null; setNear(false); start.current.at.copy(camera.position); start.current.turn.copy(camera.quaternion) }
+        if (!v.began) { v.began = true; nearest = null; setNear(null); start.current.at.copy(camera.position); start.current.turn.copy(camera.quaternion) }
         const long = calm.matches ? 0.4 : 1.5 + start.current.at.distanceTo(door.at) * 0.07, u = Math.min(1, v.t / long)
         if (!calm.matches) {
-          const step = door.at.clone().addScaledVector(door.out, 2.3), over = door.at.clone().addScaledVector(door.out, 0.25)
+          const open = v.door.kind === 'tram'
+          const step = door.at.clone().addScaledVector(door.out, 2.3), over = open ? new THREE.Vector3(...furnish(v.door).start).applyMatrix4(v.door.frame) : door.at.clone().addScaledVector(door.out, 0.25)
           camera.position.lerpVectors(start.current.at, step, smoothstep(u, 0, 0.62)).lerp(over, smoothstep(u, 0.6, 1))
           camera.quaternion.copy(start.current.turn).slerp(facing(door.out.clone().negate()), smoothstep(u, 0, 0.55))
         }
-        dim = smoothstep(u, 0.82, 1)
+        dim = v.door.kind === 'tram' ? 0 : smoothstep(u, 0.82, 1)
         if (u === 1) {
-          const next = { ...furnish(v.door), id: v.door.id }
+          const next = { ...furnish(v.door), id: v.door.id, door }
+          place.room = next
+          place.at.set(...next.start); place.goal.copy(place.at)
+          live.look.set(next.turn, 0); live.lookGoal.set(0, -0.08); live.swim.set(0, 0); live.swimGoal.set(0, 0)
           setRoom(next)
-          place.current = { x: 0, y: 1.6, z: ROOM.d / 2 - 0.75, home: next.home, top: next.high - (next.high > 5 ? 3 : 0.95) }
-          live.look.set(0, 0); live.lookGoal.set(0, -0.08); live.swim.set(0, 0); live.swimGoal.set(0, 0)
           live.visit = { door: v.door, phase: 'room', t: 0 }
         }
       }
       if (live.visit.phase === 'room' || v.phase === 'closing') {
-        const p = place.current, yaw = live.look.x, down = (c) => (live.keys.has(c) ? 1 : 0)
-        const ahead = down('KeyW') - down('KeyS'), across = down('KeyD') - down('KeyA'), pace = dt * 2.3
-        const level = Math.cos(live.look.y)
-        p.y = clamp(p.y + Math.sin(live.look.y) * ahead * pace, 1.15, p.top)
-        p.x = clamp(p.x + (-Math.sin(yaw) * ahead * level + Math.cos(yaw) * across) * pace, -ROOM.w / 2 + 1, ROOM.w / 2 - 1)
-        p.z = clamp(p.z + (-Math.cos(yaw) * ahead * level - Math.sin(yaw) * across) * pace, -ROOM.d / 2 + 1.15, ROOM.d / 2 - 0.6)
-        camera.position.set(p.x, p.y + (calm.matches ? 0 : Math.sin(v.t * 0.9) * 0.04), p.z).add(p.home)
+        const { at, goal, room: here } = place, yaw = live.look.x, down = (c) => (live.keys.has(c) ? 1 : 0)
+        const ahead = down('KeyW') - down('KeyS'), across = down('KeyD') - down('KeyA'), pace = dt * 2.3, level = Math.cos(live.look.y)
+        goal.x += (-Math.sin(yaw) * ahead * level + Math.cos(yaw) * across) * pace
+        goal.y += Math.sin(live.look.y) * ahead * pace
+        goal.z += (-Math.cos(yaw) * ahead * level - Math.sin(yaw) * across) * pace
+        hold(goal, here.bounds)
+        for (const axis of ['x', 'y', 'z']) at[axis] = damp(at[axis], goal[axis], ahead || across ? 9 : 3.2, dt)
+        camera.position.copy(at)
+        if (!calm.matches) camera.position.y += Math.sin(v.t * 0.9) * 0.025
+        camera.position.applyMatrix4(here.frame)
         camera.rotation.set(clamp(live.look.y, -1.4, 1.4), yaw, 0, 'YXZ')
-        dim = v.phase === 'closing' ? smoothstep(v.t, 0, 0.45) : live.visit === v ? 1 - smoothstep(v.t, 0.1, 0.9) : 1
-        if (v.phase === 'closing' && v.t > 0.5) {
+        camera.quaternion.premultiply(new THREE.Quaternion().setFromRotationMatrix(here.frame))
+        const open = v.door.kind === 'tram'
+        dim = open ? 0 : v.phase === 'closing' ? smoothstep(v.t, 0, 0.45) : live.visit === v ? 1 - smoothstep(v.t, 0.1, 0.9) : 1
+        if (v.phase === 'closing' && (open || v.t > 0.5)) {
+          start.current.at.copy(camera.position); start.current.turn.copy(camera.quaternion)
           setRoom(null)
           onNote(null)
-          document.body.style.cursor = ''
+          cursor('')
           live.look.set(0, 0); live.lookGoal.set(0, 0)
           live.visit = { door: v.door, phase: 'out', t: 0 }
         }
@@ -190,14 +307,25 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
         // The Diver has already put the camera back on the path; drift from the doorstep to there.
         const u = calm.matches ? 1 : Math.min(1, v.t / 1.9), ease = smoothstep(u, 0.1, 1)
         const home = camera.position.clone(), turn = camera.quaternion.clone()
-        camera.position.lerpVectors(door.at.clone().addScaledVector(door.out, 0.9), home, ease)
-        camera.quaternion.copy(facing(door.out)).slerp(turn, ease)
-        dim = 1 - smoothstep(v.t, 0, 0.6)
+        const doorstep = door.at.clone().addScaledVector(door.out, 0.9)
+        if (v.door.kind === 'tram') {
+          camera.position.lerpVectors(start.current.at, doorstep, smoothstep(u, 0, 0.5)).lerp(home, smoothstep(u, 0.4, 1))
+          camera.quaternion.copy(start.current.turn).slerp(turn, ease)
+        } else {
+          camera.position.lerpVectors(doorstep, home, ease)
+          camera.quaternion.copy(facing(door.out)).slerp(turn, ease)
+          dim = 1 - smoothstep(v.t, 0, 0.6)
+        }
         if (u === 1) { live.visit = null; document.documentElement.classList.remove('visiting') }
       }
     }
     veil.current.style.opacity = dim
-    const indoors = live.visit?.phase === 'room' || live.visit?.phase === 'closing'
+    const inside = live.visit?.phase === 'room' || live.visit?.phase === 'closing'
+    const indoors = inside && live.visit.door.kind !== 'tram'
+    if (!indoors) live.eye.copy(camera.position)
+    const closest = inside ? 0.06 : 0.3 // let things come right up to the eye
+    if (camera.near !== closest) { camera.near = closest; camera.updateProjectionMatrix() }
+    camera.updateMatrixWorld()
     outside.current.visible = mesh.visible = !indoors
 
     // Which door is within reach? It creaks ajar to invite you in.
@@ -215,7 +343,7 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
         if (s < score) { score = s; best = p }
       }
       nearest = best
-      setNear(Boolean(best))
+      setNear(best ? best.kind ?? 'door' : null)
     }
     for (const p of places) {
       let goal = 0
@@ -230,9 +358,10 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
     <>
       <primitive object={mesh}
         onClick={(e) => { const p = places[e.instanceId]; if (e.delta < 8 && reachable(e) && inSight(p)) { e.stopPropagation(); enter(p) } }}
-        onPointerMove={(e) => { if (reachable(e)) { hovered.current = e.instanceId; document.body.style.cursor = 'pointer' } }}
-        onPointerOut={() => { hovered.current = -1; document.body.style.cursor = '' }} />
-      {room && <Room key={room.id} room={room} onNote={onNote} />}
+        onPointerMove={(e) => { if (reachable(e)) { hovered.current = e.instanceId; cursor('pointer') } }}
+        onPointerOut={() => { hovered.current = -1; cursor('') }} />
+      <group ref={indoorsRef}>{room && <Room key={room.id} room={room} walls={walls} onNote={onNote} />}
+        {room && !room.inPlace && <Outlook key={`view${room.id}`} room={room} door={room.door} outside={outside} leaves={mesh} indoors={indoorsRef} />}</group>
     </>
   )
 }

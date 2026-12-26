@@ -40,5 +40,6 @@ html.visiting .stage canvas { touch-action: none !important; }
 }
 .paper:hover { translate: 0 -2px; }
 .paper:focus-visible { outline: 3px solid #e9b64f; outline-offset: 3px; }
+@media (max-width: 760px) { .hint { display: none; } }
 @media (hover: none) { .mouse { display: none; } }
 @media (prefers-reduced-motion: reduce) { .note { animation: none; } }

@@ -7,6 +7,7 @@ import { useControls } from './controls.js'
 import { finds } from './finds.js'
 import { Drawing } from './Drawing.jsx'
 import { Boat, Bubbles, Clouds, Reef, Seabed, Sky, SunShafts, Water, Weed } from './Sea.jsx'
+import { Coral } from './Coral.jsx'
 import { Finds, Town } from './Town.jsx'
 import { Interiors, leave, visitNearest } from './Interiors.jsx'
 
@@ -70,7 +71,7 @@ export default function App() {
   const stage = useRef(), splash = useRef(), lines = useRef()
   const [found, setFound] = useState([])
   const [note, setNote] = useState(null)
-  const [near, setNear] = useState(false) // is there a door close enough to open?
+  const [near, setNear] = useState(null) // what kind of door is close enough to open, if any
   const [room, setRoom] = useState(null) // the room we are in, if any
   const outside = useRef(), veil = useRef()
   useControls(stage)
@@ -90,7 +91,7 @@ export default function App() {
           <Diver splash={splash} lines={lines} />
           <group ref={outside}>
             <Sky /><Clouds /><Water /><Boat />
-            <Seabed /><Reef /><Weed /><Town /><SunShafts /><Bubbles />
+            <Seabed /><Reef /><Weed /><Town /><Coral /><SunShafts /><Bubbles />
             {!room && <Finds found={found} onFind={onFind} />}
           </group>
           <Interiors outside={outside} veil={veil} room={room} setRoom={setRoom} setNear={setNear} onNote={setNote} />
@@ -114,8 +115,8 @@ export default function App() {
       {found.length > 0 && <p className="tally" role="status">{found.length} of {finds.length} found</p>}
       <nav className="doors">
         {room
-          ? <><span className="mouse">W, A, S and D to move</span><button className="paper" onClick={leave}>Back outside</button></>
-          : near && <button className="paper" onClick={visitNearest}>Open the door</button>}
+          ? <><span className="hint">Click anything to look closer<span className="mouse">. W, A, S and D to move</span></span><button className="paper" onClick={leave}>Back outside</button></>
+          : near && <button className="paper" onClick={visitNearest}>{near === 'tram' ? 'Climb aboard' : 'Open the door'}</button>}
       </nav>
       <div className="depth" />
     </>

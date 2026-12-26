@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { live } from './world.js'
 
+export const cursor = (c) => { const s = document.querySelector('.stage'); if (s) s.style.cursor = c }
+
 const swimKeys = { KeyA: 1, KeyD: 1, KeyW: 1, KeyS: 1 }
 
 /** Scroll travels, dragging looks around, W A S D swims away from the path (or around a room). */

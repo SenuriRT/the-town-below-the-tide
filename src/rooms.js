@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { CLOTH, GLASS, Kit, PLAIN, PLANKS, PLASTER, STONE } from './kit.js'
+import { coralHues } from './coralShapes.js'
+import { CLOTH, CORAL, GLASS, Kit, PLAIN, PLANKS, PLASTER, SAND, STONE } from './kit.js'
 import { random } from './world.js'
 
 export const ROOM = { w: 7, d: 6.4, h: 3.2 }
@@ -10,7 +11,7 @@ const faded = ['#b8604a', '#4d7f86', '#c59a4d', '#6a7f9c', '#7d8f5c', '#94647e']
 
 // ---- furniture, each facing +z with its back at z = 0 ----
 function table(k, x, z, w, d, h = 0.8, turn = 0) {
-  k.group(x, 0, z, turn, () => {
+  k.group(x, -0.03, z, turn, () => {
     k.box(wood, PLANKS, [0, h, 0], [w, 0.09, d])
     for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(dark, PLAIN, [a * (w / 2 - 0.1), h / 2, b * (d / 2 - 0.1)], [0.09, h, 0.09])
   })
@@ -18,7 +19,7 @@ function table(k, x, z, w, d, h = 0.8, turn = 0) {
 function chair(k, x, z, turn, fallen) {
   k.group(x, 0, z, turn, () => {
     const parts = [[[0, 0.48, 0], [0.5, 0.07, 0.5]], [[0, 0.85, -0.23], [0.5, 0.5, 0.06]]]
-    for (const a of [-0.2, 0.2]) for (const b of [-0.2, 0.2]) parts.push([[a, 0.24, b], [0.06, 0.48, 0.06]])
+    for (const a of [-0.2, 0.2]) for (const b of [-0.2, 0.2]) if (!fallen || a + b < 0.3) parts.push([[a, 0.24, b], [0.06, 0.48, 0.06]])
     for (const [[px, py, pz], s] of parts) {
       if (fallen) k.box(wood, PLANKS, [px, pz + 0.27, 0.5 - py], s, [Math.PI / 2, 0, 0])
       else k.box(wood, PLANKS, [px, py, pz], s)
@@ -28,7 +29,7 @@ function chair(k, x, z, turn, fallen) {
 function books(k, r, x, y, z, w) {
   for (let at = 0; at < w;) {
     const t = 0.05 + r() * 0.06, h = 0.22 + r() * 0.13
-    if (r() < 0.85) k.box(pick(r, faded), PLAIN, [x - w / 2 + at, y + h / 2, z], [t * 0.9, h, 0.2], [0, 0, r() < 0.15 ? 0.3 : 0])
+    if (r() < 0.68) k.box(pick(r, faded), PLAIN, [x - w / 2 + at, y + h / 2, z], [t * 0.9, h, 0.2], [0, 0, r() < 0.15 ? 0.3 : 0])
     at += t
   }
 }
@@ -36,16 +37,17 @@ function shelf(k, r, x, z, turn, w, fill) {
   k.group(x, 0, z, turn, () => {
     for (const s of [-1, 1]) k.box(dark, PLANKS, [s * w / 2, 1.15, 0.18], [0.08, 2.3, 0.36])
     for (let i = 0; i < 5; i++) {
-      const y = 0.1 + i * 0.54, slump = i === 2 ? 0.05 : 0
+      const y = 0.1 + i * 0.54, slump = (r() - 0.5) * 0.1
+      if (i > 0 && i < 4 && r() < 0.18) { k.box(wood, PLANKS, [w * 0.2, y - 0.2, 0.25], [w * 0.75, 0.06, 0.34], [0, 0, 0.42]); continue } // given way
       k.box(wood, PLANKS, [0, y, 0.18], [w, 0.06, 0.36], [0, 0, slump])
       if (i === 4) continue
       if (fill === 'books') books(k, r, 0, y + 0.04, 0.2, w * 0.86)
       else for (let j = 0; j < w * 3.2; j++) {
         const px = (j + 0.5) / (w * 3.2) * w * 0.9 - w * 0.45
-        if (r() < 0.75) k.add('tube', pick(r, ['#8fa79a', '#b89a62', '#a5684e', '#6f8f96', pale]), PLAIN, [px, y + 0.17, 0.2], [0.09, 0.2 + r() * 0.12, 0.09])
+        if (r() < 0.55) k.add('tube', pick(r, ['#8fa79a', '#b89a62', '#a5684e', '#6f8f96', pale]), PLAIN, [px, y + 0.17, 0.2], [0.09, 0.2 + r() * 0.12, 0.09])
       }
     }
-  })
+  }, null, [0, (r() - 0.5) * 0.12])
 }
 function bed(k, r, x, z, turn, s = 1) {
   k.group(x, 0, z, turn, () => {
@@ -55,7 +57,7 @@ function bed(k, r, x, z, turn, s = 1) {
     k.add('ball', pale, PLAIN, [0.1, 0.8 * s, 0.38 * s], [0.5 * s, 0.13 * s, 0.24 * s])
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) k.box(pick(r, faded), PLAIN, [(i - 1.5) * 0.37 * s, (0.75 + r() * 0.03) * s, (0.9 + j * 0.34) * s], [0.36 * s, 0.05, 0.33 * s])
     k.box(faded[1], CLOTH, [-0.78 * s, 0.5 * s, 1.5 * s], [0.03, 0.55 * s, 1.1 * s])
-  })
+  }, null, [0.05 + r() * 0.05, (r() - 0.5) * 0.16])
 }
 function picture(k, r, x, y, z, turn, w = 0.6, h = 0.75) {
   k.group(x, y, z, turn, () => {
@@ -82,14 +84,28 @@ const plate = (k, x, y, z) => k.add('tube', pale, PLAIN, [x, y + 0.02, z], [0.2,
 // ---- the bare room, and what the sea did to it ----
 function shell(k, r, h = ROOM.h) {
   const { w, d } = ROOM, wall = pick(r, ['#cdbf98', '#b9c0a5', '#c9a98a', '#a9b3ae', '#c7b27c'])
-  k.box(wood, PLANKS, [0, -0.1, 0], [w, 0.2, d])
+  // sand up to the skirting, with some of the old boards still showing
+  k.box('#a08c62', SAND, [0, -0.1, 0], [w, 0.2, d])
+  for (let i = 0; i < 9; i++) k.box(wood, PLANKS, [(r() - 0.5) * w * 0.8, 0.005 + r() * 0.02, (r() - 0.5) * d * 0.8], [0.2, 0.05, 1 + r() * 1.7], [(r() - 0.5) * 0.05, (r() - 0.5) * 0.1, (r() - 0.5) * 0.12])
+  k.decay = () => 0.29
   k.box('#a08a68', PLANKS, [0, h + 0.1, 0], [w, 0.2, d])
+  k.decay = () => 0.17
   k.box(wall, PLASTER, [-w / 2 - 0.1, h / 2, 0], [0.2, h, d]); k.box(wall, PLASTER, [w / 2 + 0.1, h / 2, 0], [0.2, h, d])
   k.box(wall, PLASTER, [0, h / 2, -d / 2 - 0.1], [w, h, 0.2]); k.box(wall, PLASTER, [0, h / 2, d / 2 + 0.1], [w, h, 0.2])
   for (const [x, z, a, b] of [[-w / 2, 0, 0.1, d], [w / 2, 0, 0.1, d], [0, -d / 2, w, 0.1]]) { k.box(dark, PLANKS, [x, 0.45, z], [a, 0.9, b]); k.box(wood, PLAIN, [x, 0.92, z], [a + 0.07, 0.07, b + 0.07]) }
   for (let i = -1; i <= 1; i++) k.box(dark, PLANKS, [i * 2.3, h - 0.13, 0], [0.2, 0.26, d])
-  // the window that lets the light in
-  k.box(pale, PLAIN, [0.9, 1.85, -d / 2 + 0.03], [1.7, 1.56, 0.14]); k.box('#bcd6b4', GLASS, [0.9, 1.85, -d / 2 + 0.06], [1.44, 1.3, 0.12]); k.box(pale, PLAIN, [0.9, 1.05, -d / 2 + 0.15], [1.9, 0.09, 0.4])
+  k.decay = null
+  for (let i = 0; i < 3; i++) k.box(dark, PLANKS, [(r() - 0.5) * 5, h * 0.42, -1.8 + r() * 2.4], [0.17, h * 1.05, 0.14], [0.7 + r() * 0.4, pick(r, [0.6, -0.7, 2.4]), 0.2]) // beams that came down
+  for (let i = 0; i < 26; i++) { const s = 0.09 + r() * 0.17; k.box(pick(r, [wall, '#8d5a46', '#8d5a46']), STONE, [w / 2 - 0.3 - r() * r() * 1.6, s * 0.4 + r() * 0.2, d / 2 - 0.3 - r() * r() * 1.8], [s * 1.8, s, s * 1.1], [r(), r() * 3, r()]) }
+  // coral has moved in
+  for (let i = 0; i < 15; i++) {
+    const side = pick(r, [-1, 1]), onWall = i > 9, s = 0.3 + r() * 0.5, name = pick(r, ['staghorn', 'fan', 'table', 'brain', 'tubes']), hue = pick(r, coralHues)
+    if (onWall) k.add(name, hue, CORAL, [side * (w / 2 - 0.02), 0.6 + r() * 1.9, (r() - 0.5) * d * 0.8], [s * 0.7, s * 0.7, s * 0.7], [0, 0, side * 1.1])
+    else k.add(name, hue, CORAL, [side * (w / 2 - 0.35 - r() * 0.7), 0.03, (r() - 0.6) * d * 0.8], [s, s, s], [0, r() * 6, 0])
+  }
+  // the window that lets the light in; the view is drawn by Interiors.jsx
+  for (const s of [-1, 1]) { k.box(pale, PLAIN, [0.9 + s * 0.78, 1.85, -d / 2 + 0.06], [0.13, 1.56, 0.2]); k.box(pale, PLAIN, [0.9, 1.85 + s * 0.71, -d / 2 + 0.06], [1.7, 0.13, 0.2]) }
+  k.box(pale, PLAIN, [0.9, 1.95, -d / 2 + 0.1], [1.44, 0.05, 0.06]); k.box(pale, PLAIN, [0.9, 1.62, -d / 2 + 0.1], [0.05, 0.84, 0.06], [0, 0, 0.03]); k.box(pale, PLAIN, [0.9, 1.05, -d / 2 + 0.15], [1.9, 0.09, 0.4])
   for (const s of [-1, 1]) k.box('#a5674f', CLOTH, [0.9 + s * 1.02, 1.75 - (s > 0 ? 0.12 : 0), -d / 2 + 0.2], [0.42, 1.85, 0.05])
   k.box(dark, PLAIN, [0.9, 2.72, -d / 2 + 0.2], [2.7, 0.06, 0.06], [0, 0, -0.05])
   // the way out
@@ -192,11 +208,19 @@ const homes = ['kitchen', 'bedroom', 'study', 'music', 'workshop', 'nursery']
 
 /** Furnishes the room behind a door. The same door always opens onto the same room. */
 export function furnish(door) {
+  if (door.kind === 'tram') return {
+    kind: 'tram', inPlace: true, frame: door.frame, start: [-0.2, 2.2, 0.15], turn: -Math.PI / 2,
+    bounds: { x: [-0.75, 0.75], y: [1.95, 2.7], z: [-2.7, 3] },
+    curios: [at(0.05, 2.86, -3.45, 'The route board: Harbour, Market, Fountain, Bell. Somebody has chalked “Lighthouse” underneath.'), at(0.62, 1.52, 0.1, 'An umbrella, left on the seat. It must have seemed such a small thing to lose.')],
+  }
   const r = random(door.id * 977 + 13), kind = door.kind ?? homes[door.id % homes.length]
   const k = new Kit(), high = kind === 'bell' ? 9 : ROOM.h
   shell(k, r, high)
   const curios = kinds[kind](k, r)
   // Rooms stand far from the town. Each has its own spot, so the damp and damage differ in every one.
   const home = new THREE.Vector3(400 + door.id * 23.7, -30, (door.id % 7) * 31.3)
-  return { kind, geometry: k.geometry(), curios, high, home }
+  return {
+    kind, geometry: k.geometry(), curios, home, frame: new THREE.Matrix4().setPosition(home), start: [0, 1.6, ROOM.d / 2 - 0.75], turn: 0,
+    bounds: { x: [-ROOM.w / 2 + 0.35, ROOM.w / 2 - 0.35], y: [0.4, high - (high > 5 ? 2 : 0.4)], z: [-ROOM.d / 2 + 0.42, ROOM.d / 2 - 0.4] },
+  }
 }

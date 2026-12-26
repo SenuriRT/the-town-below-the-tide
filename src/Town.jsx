@@ -5,10 +5,11 @@ import { Kit, PLANKS, STONE } from './kit.js'
 import * as build from './buildings.js'
 import { townMaterial } from './townMaterial.js'
 import { Sparkles } from './Sparkles.jsx'
-import { beside, bridges, ground, lighthouse, random, streetX, streetY, wide } from './world.js'
+import { beside, bridges, ground, lighthouse, live, random, streetX, wide } from './world.js'
 import { finds } from './finds.js'
+import { cursor } from './controls.js'
 
-const NORTH = 48, SOUTH = -104, BLOCK = 11, MURK = 88 // beyond this, the water hides everything
+const NORTH = 48, SOUTH = -104, BLOCK = 11, MURK = 72 // beyond this, the water hides everything
 
 /** Everything is grouped into small blocks, so those out of view cost nothing and near ones hide far ones. */
 function plan() {
@@ -18,9 +19,9 @@ function plan() {
     if (!kits.has(id)) kits.set(id, new Kit())
     return kits.get(id)
   }
-  const put = (z, side, up, turn, make, shear) => {
+  const put = (z, side, up, turn, make, shear, tilt) => {
     const { at, turn: a } = beside(z, side, up), k = kitAt(z, side)
-    k.group(at.x, at.y, at.z, a + turn, () => make(k), shear)
+    k.group(at.x, at.y, at.z, a + turn, () => make(k), shear, tilt)
   }
   const r = random(77)
   build.doors.length = 0
@@ -32,7 +33,7 @@ function plan() {
       const nearBridge = bridges.some((b) => Math.abs(z - b) < 3.2)
       if (!(row === 0 && nearBridge) && !(row === 0 && z < -93)) {
         const spec = { w, d, floors: 1 + Math.floor(r() * 2.2) + (row === 1 && r() < 0.5 ? 1 : 0), shop: row === 0 && z > -40 && r() < 0.5 }
-        put(z, side, 0, -s * Math.PI / 2 + (r() - 0.5) * 0.24, (k) => build.house(k, r, spec), [(r() - 0.5) * 0.09, (r() - 0.5) * 0.07])
+        put(z, side, 0, -s * Math.PI / 2 + (r() - 0.5) * 0.24, (k) => build.house(k, r, spec), [(r() - 0.5) * 0.19, (r() - 0.5) * 0.14])
       }
       z -= w + 0.9 + r() * 1.3
     }
@@ -50,23 +51,24 @@ function plan() {
   }
 
   // The street itself: lamps, odds and ends, washing and lanterns overhead.
-  for (let z = 44, i = 0; z > -90; z -= 11, i++) put(z, (i % 2 ? 1 : -1) * (3.5 + wide(z)), 0, i % 2 ? Math.PI : 0, (k) => build.lampPost(k))
-  for (let z = 45; z > -90; z -= 3.7) for (const s of [-1, 1]) if (r() < 0.75 && clear(z, s * (3.95 + wide(z)), 1.9)) put(z, s * (3.95 + wide(z)), 0, s > 0 ? 0 : Math.PI, (k) => build.clutter(k, r))
-  for (const [z, s] of [[25, 1], [20, -1], [16, 1], [10, -1], [6, 1]]) for (const nudge of [0, 1.5, -1.5, 3, -3]) if (clear(z + nudge, s * 3.75, 2.5)) { put(z + nudge, s * 3.75, 0, s > 0 ? Math.PI : 0, (k) => build.stall(k, r)); break }
+  for (let z = 44, i = 0; z > -90; z -= 11, i++) put(z, (i % 2 ? 1 : -1) * (3.5 + wide(z)), 0, i % 2 ? Math.PI : 0, (k) => build.lampPost(k), null, i % 3 === 1 ? [1.25, 0.5] : [(r() - 0.5) * 0.4, (r() - 0.5) * 0.4])
+  for (let z = 45; z > -90; z -= 3.7) for (const s of [-1, 1]) if (r() < 0.75 && clear(z, s * (3.95 + wide(z)), 1.9)) put(z, s * (3.95 + wide(z)), 0, s > 0 ? 0 : Math.PI, (k) => build.clutter(k, r), null, r() < 0.4 ? [r() * 1.4, r() - 0.5] : [(r() - 0.5) * 0.3, (r() - 0.5) * 0.3])
+  for (const [z, s] of [[25, 1], [20, -1], [16, 1], [10, -1], [6, 1]]) for (const nudge of [0, 1.5, -1.5, 3, -3]) if (clear(z + nudge, s * 3.75, 2.5)) { put(z + nudge, s * 3.75, 0, s > 0 ? Math.PI : 0, (k) => build.stall(k, r), null, [(r() - 0.5) * 0.3, s * (0.08 + r() * 0.3)]); break }
   for (let z = 27, i = 0; z > -90; z -= 6.5, i++) {
     if (bridges.some((b) => Math.abs(z - b) < 4)) continue
     const half = 4.9 + wide(z), high = 6.6 + r() * 1.4
-    put(z, 0, 0, 0, (k) => (i % 3 === 1 ? build.washing : build.bunting)(k, r, [-half, high, r() * 2 - 1], [half, high + r() - 0.5, r() * 2 - 1]))
+    put(z, 0, 0, 0, (k) => (i % 3 === 1 ? build.washing : build.bunting)(k, r, [-half, high, r() * 2 - 1], i % 4 === 2 ? [-half * 0.72, 0.5, 3.4] : [half, high + r() - 0.5, r() * 2 - 1])) // a few have snapped
   }
   for (let z = -27; z > -62; z -= 0.95) { // the long stairway
-    const x = streetX(z)
-    kitAt(z).box(r() < 0.5 ? '#e4d8c4' : '#d3c5b2', STONE, [x, Math.round((streetY(z) + 0.12) / 0.3) * 0.3 - 0.3, z], [6.7, 0.7, 1.02], [0, beside(z).turn, 0])
+    if (r() < 0.45) continue // most of it is under the sand now
+    const x = streetX(z) + (r() - 0.5) * 1.6
+    kitAt(z).box(r() < 0.5 ? '#cfc3ac' : '#b9ac96', STONE, [x, ground(x, z) - 0.12, z], [2.5 + r() * 3, 0.6, 1.02], [(r() - 0.5) * 0.24, beside(z).turn + (r() - 0.5) * 0.25, (r() - 0.5) * 0.16])
   }
 
   // Landmarks.
   put(49, 0, 0, 0, (k) => build.gate(k))
   put(38, -6, -0.85, 0.5, (k) => build.wreck(k), [0.2, 0.05])
-  put(35, 6.7, 0, 0.1, (k) => build.tram(k), [0.04, 0])
+  put(35, 6.7, 0, 0.1, (k) => build.tram(k, r))
   put(-12, 6.3, 0, 0, (k) => build.fountain(k))
   put(-8.5, -7, 0, 0, (k) => build.oldTree(k, r))
   put(-19.2, -5, 0, 0, (k) => build.cafe(k, r))
@@ -82,7 +84,8 @@ function plan() {
     k.group(at.x, at.y, at.z, turn, () => f.build(k))
     return at
   })
-  return { blocks: [...kits.values()].map((k) => {
+  const steps = doorsteps
+  return { steps, blocks: [...kits.values()].map((k) => {
     // Centre each block on itself, so nearer blocks are drawn first and hide the rest.
     const geometry = k.geometry(), centre = geometry.boundingSphere.center.clone()
     geometry.translate(-centre.x, -centre.y, -centre.z)
@@ -96,11 +99,11 @@ export function Town() {
   const { blocks } = useMemo(town, [])
   const m = useMemo(() => townMaterial(), [])
   const ref = useRef()
-  useFrame(({ camera }) => {
-    const murky = camera.position.y < 0
+  useFrame(() => {
+    const murky = live.eye.y < 0
     ref.current.children.forEach((mesh, i) => {
       const { centre, geometry } = blocks[i]
-      mesh.visible = !murky || camera.position.distanceTo(centre) - geometry.boundingSphere.radius < MURK
+      mesh.visible = !murky || live.eye.distanceTo(centre) - geometry.boundingSphere.radius < MURK
     })
   })
   return <group ref={ref}>{blocks.map(({ geometry, centre }, i) => <mesh key={i} geometry={geometry} position={centre} material={m} />)}</group>
@@ -109,7 +112,6 @@ export function Town() {
 export function Finds({ found, onFind }) {
   const { spots } = useMemo(town, [])
   const near = (e) => e.distance < 24
-  const cursor = (c) => { document.body.style.cursor = c }
   return (
     <group>
       <Sparkles spots={spots} hidden={finds.map((f) => found.includes(f.id))} />

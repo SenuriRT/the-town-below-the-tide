@@ -7,6 +7,7 @@ export const live = {
   look: new THREE.Vector2(), lookGoal: new THREE.Vector2(), // yaw, pitch from dragging
   swim: new THREE.Vector2(), swimGoal: new THREE.Vector2(), // sideways, up from the keyboard
   keys: new Set(),
+  eye: new THREE.Vector3(0, 4.6, 96), // where the town is being seen from, also through a window
   visit: null, // the door being used, while going in, inside, or coming out
 }
 
@@ -43,7 +44,8 @@ export function ground(x, z) {
   const town = smooth(62, 46, z)
   const terraces = smooth(6, 30, edge) * 7 * town // houses stack up on both sides
   const lumps = (Math.sin(x * 0.21 + 1.3) * Math.cos(z * 0.17) * 0.8 + Math.sin(x * 0.07 - z * 0.05) * 1.3) * smooth(4, 16, edge)
-  return streetY(z) + terraces + lumps - smooth(38, 72, side) * 20
+  const drifts = (Math.sin(x * 0.55 + z * 0.31) + Math.sin(z * 0.83 - x * 0.23)) * 0.13 + smooth(1.8, 4.4, edge) * 0.5
+  return streetY(z) + terraces + lumps + drifts - smooth(38, 72, side) * 20
 }
 
 /** A spot beside the street: `side` steps to the right of its centre line, `up` above the ground. */
