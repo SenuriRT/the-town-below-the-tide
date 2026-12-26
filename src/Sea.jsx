@@ -1,9 +1,8 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { coralHues, corals } from './coralShapes.js'
 import { common, paint, shared } from './paint.js'
-import { ground, live, random, streetGLSL, streetX, wide } from './world.js'
+import { ground, live, random, streetGLSL, streetX } from './world.js'
 
 export function Sky() {
   const ref = useRef()
@@ -162,6 +161,7 @@ export function Seabed() {
     return [g, paint({
       color: '#b09a70',
       aged: false,
+      head: streetGLSL,
       tint: `
         vec2 q = vWorld.xz;
         float broad = noise3(vec3(q * .16, 4.)) + (noise3(vec3(q * .9, 2.)) - .5) * .3;
@@ -171,6 +171,10 @@ export function Seabed() {
         float comb = sin((q.x * .45 + q.y) * 3.4 + noise3(vec3(q * .35, 7.)) * 11.);
         base *= 1. - .17 * step(.5, comb) * step(.3, noise3(vec3(q * .3, 1.)));
         base *= 1. + .13 * step(comb, -.72);
+        // moss and matted roots under the seagrass; the same noise decides where Meadow.jsx plants it
+        float bare = noise3(vec3(q.x * .13, 9., q.y * .13)) + (noise3(vec3(q * 1.3, 3.)) - .5) * .16, lane = abs(q.x - streetX(q.y));
+        float green = step(lane < 1.3 ? .62 : .33, bare);
+        base = mix(base, mix(vec3(.20, .25, .11), vec3(.31, .34, .15), step(.5, noise3(vec3(q * 1.9, 6.)))), green * .72);
         // broken shell, grit and small stones
         vec2 id = floor(q * 2.6), f = fract(q * 2.6) - .5;
         vec3 chance = texture(uNoise, (vec3(id, 12.) + .5) / 32.).rgb;
@@ -181,89 +185,18 @@ export function Seabed() {
   return <mesh geometry={geometry} material={material} />
 }
 
-// Boulders, branching coral and round sponges, scattered in little groups.
-export function Reef() {
-  const meshes = useMemo(() => {
-    const r = random(21)
-    const rock = new THREE.IcosahedronGeometry(1, 3)
-    const bumpy = 'pos += normal * (noise3(position * 1.7 + (instanceMatrix * vec4(0., 0., 0., 1.)).xyz) - .5) * .7;'
-    const mossy = 'base = mix(base, vec3(.13, .42, .22), step(.62, N.y + (noise3(vWorld * 2.4) - .5) * .7));'
-    const kinds = [
-      { geo: rock, mat: paint({ deform: bumpy, tint: mossy }), hues: ['#8f8fa8', '#a79a9c', '#7f93a6'], n: 210, size: [0.7, 3.1], squash: 0.75 },
-      { geo: corals.staghorn, mat: paint({ aged: false }), hues: coralHues, n: 170, size: [0.7, 1.9], squash: 1 },
-      { geo: new THREE.SphereGeometry(1, 18, 12), mat: paint({ tint: 'base *= 1. - .22 * step(.6, noise3(vLocal * 7.));' }), hues: ['#f2b6a0', '#c79ad6', '#f4d684', '#ef8f86'], n: 190, size: [0.25, 0.75], squash: 0.8 },
-    ]
-    const groups = Array.from({ length: 95 }, () => [(r() - 0.5) * 110, 92 - r() * 210])
-    const o = new THREE.Object3D()
-    return kinds.map(({ geo, mat, hues, n, size, squash }) => {
-      const m = new THREE.InstancedMesh(geo, mat, n)
-      for (let i = 0; i < n; i++) {
-        const [gx, gz] = groups[Math.floor(r() * groups.length)]
-        const z = gz + (r() - 0.5) * 6
-        let x = gx + (r() - 0.5) * 7
-        let s = size[0] + (size[1] - size[0]) * r() * r()
-        const gap = x - streetX(z), edge = 3.7 + wide(z)
-        if (z < 54 && Math.abs(gap) < edge + 28) { // in town, only small things at the foot of the walls
-          s = Math.min(s, 0.55)
-          x = streetX(z) + Math.sign(gap || 1) * (edge + r() * 0.8)
-        } else if (Math.abs(gap) < 4 + s) x = streetX(z) + Math.sign(gap || 1) * (4.2 + s)
-        o.position.set(x, ground(x, z) + s * 0.1, z)
-        o.rotation.set(0, r() * 6.3, 0)
-        o.scale.set(s, s * squash, s)
-        o.updateMatrix()
-        m.setMatrixAt(i, o.matrix)
-        m.setColorAt(i, new THREE.Color(hues[Math.floor(r() * hues.length)]))
-      }
-      m.frustumCulled = false
-      return m
-    })
-  }, [])
-  const ref = useRef()
-  useFrame(() => { ref.current.visible = live.eye.y < 0.5 })
-  return <group ref={ref}>{meshes.map((m, i) => <primitive key={i} object={m} />)}</group>
-}
-
-export function Weed() {
+// A few boulders, half sunk in the sand well away from the street.
+export function Boulders() {
   const mesh = useMemo(() => {
-    const r = random(5)
-    const count = 3400
-    const blade = new THREE.PlaneGeometry(0.5, 1, 1, 7).translate(0, 0.5, 0)
-    const p = blade.attributes.position
-    for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) * (1 - Math.pow(p.getY(i), 2) * 0.9))
-    const material = paint({
-      deform: `
-        vec3 seat = (instanceMatrix * vec4(0., 0., 0., 1.)).xyz;
-        float bend = position.y * position.y;
-        pos.x += sin(uTime * .9 + seat.x * .5 + position.y * 3.) * bend * .7;
-        pos.z += cos(uTime * .7 + seat.z * .4 + position.y * 2.) * bend * .5;
-        nor = vec3(0., 1., .3);`,
-      shade: 'col = base * mix(vec3(.45, .55, .75), vec3(1.15, 1.1, .85), step(.3, vLocal.y + brush * .4) * .5 + step(.68, vLocal.y + brush * .4) * .5);',
-    })
-    material.side = THREE.DoubleSide
-    const m = new THREE.InstancedMesh(blade, material, count)
-    const o = new THREE.Object3D()
-    const greens = ['#4f9a6a', '#7fb858', '#3c8579', '#b5bf5a', '#c9705f'].map((h) => new THREE.Color(h))
-    for (let i = 0; i < count;) {
-      const cx = (r() - 0.5) * 110, cz = 92 - r() * 205
-      const tint = greens[Math.floor(r() * greens.length)]
-      const clump = 8 + Math.floor(r() * 22)
-      const height = 0.6 + r() * r() * 1.9
-      for (let k = 0; k < clump && i < count; k++, i++) {
-        const z = cz + (r() - 0.5) * 2.4
-        let x = cx + (r() - 0.5) * 2.4
-        const gap = x - streetX(z), edge = 3.9 + wide(z)
-        let tall = height
-        if (z < 54 && Math.abs(gap) < edge + 27) { // in town it only grows along the walls
-          x = streetX(z) + Math.sign(gap || 1) * (edge + r() * 1.1)
-          tall = 0.25 + r() * 0.35
-        } else if (Math.abs(gap) < 3.8) x += Math.sign(gap || 1) * 4
-        o.position.set(x, ground(x, z) - 0.1, z)
-        o.rotation.y = r() * Math.PI
-        o.scale.set(0.6 + r() * 0.7, Math.max(0.01, Math.min((1 + r() * 2.6) * tall, -ground(x, z) - 1.2)), 1)
-        o.updateMatrix()
-        m.setMatrixAt(i, o.matrix)
-        m.setColorAt(i, tint)
-      }
+    const r = random(21), n = 70, o = new THREE.Object3D(), c = new THREE.Color()
+    const m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), paint({
+      deform: 'pos += normal * (noise3(position * 1.7 + (instanceMatrix * vec4(0., 0., 0., 1.)).xyz) - .5) * .7;',
+      tint: 'base = mix(base, vec3(.27, .35, .19), step(.62, N.y + (noise3(vWorld * 2.4) - .5) * .7));',
+    }), n)
+    for (let i = 0; i < n; i++) {
+      const z = 92 - r() * 205, s = 0.4 + r() * r() * 1.1, x = streetX(z) + (r() < 0.5 ? -1 : 1) * (z < 54 ? 33 + r() * 22 : 5 + r() * 45)
+      o.position.set(x, ground(x, z) - s * 0.15, z); o.rotation.set(0, r() * 6.3, 0); o.scale.set(s, s * 0.7, s); o.updateMatrix()
+      m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.set(['#8c8a80', '#968f82', '#7f857f'][i % 3]))
     }
     m.frustumCulled = false
     return m

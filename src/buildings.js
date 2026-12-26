@@ -44,7 +44,7 @@ function doorAt(k, r, x, z, paint, kind) {
   const { decay } = k
   k.decay = null // doorways outlast their houses
   k.doorX = x
-  doors.push({ id: doors.length, kind, paint, matrix: k.stack.at(-1).clone().multiply(new THREE.Matrix4().makeTranslation(x, 0, z)) })
+  doors.push({ id: doors.length, kind, paint, open: !kind && !!k.open, matrix: k.stack.at(-1).clone().multiply(new THREE.Matrix4().makeTranslation(x, 0, z)) })
   k.box(cream, STONE, [x, 1.42, z], [1.5, 2.3, 0.2])
   k.add('arch', cream, PLAIN, [x, 2.45, z + 0.03], [0.68, 0.62, 0.7])
   k.add('tube', '#10191a', PLAIN, [x, 2.42, z + 0.01], [0.6, 0.2, 0.55], [Math.PI / 2, 0, 0]) // the dark behind the door
@@ -95,14 +95,17 @@ export function house(k, r, { w, d, floors, shop }) {
   k.wall = wall
   // Some houses only lost tiles. Some lost everything above the first floor.
   const fate = r(), tall = base + floors * fh, wrecked = fate < 0.38
-  k.decay = wrecked ? (y) => 0.2 + 0.72 * smooth(tall * 0.42, tall * 1.02, y) : fate < 0.72 ? (y) => 0.3 + 0.14 * smooth(tall * 0.6, tall * 1.3, y) : () => 0.26
+  // A wrecked house has lost its roof and floors, and its walls end wherever they broke.
+  const low = Math.min(tall - 0.5, Math.max(2.7, tall * 0.5))
+  k.open = wrecked
+  k.decay = wrecked ? (y) => 10.32 + (y - low) / 3 : () => (fate < 0.72 ? 0.25 : 0.2)
   k.box(stone, STONE, [0, -2.6, 0], [w + 0.3, 6.3, d + 0.3])
   let W = w, D = d
   for (let f = 0; f < floors; f++) {
     const y = base + f * fh
     if (f && r() < 0.5) { W += 0.3; D += 0.3 } // upper floors lean out over the street
     k.box(wall, PLASTER, [0, y + fh / 2, 0], [W, fh, D])
-    k.box(f ? darkWood : stone, f ? PLANKS : STONE, [0, y + 0.06, 0], [W + 0.14, 0.2, D + 0.14])
+    if (!wrecked || !f) k.box(f ? darkWood : stone, f ? PLANKS : STONE, [0, y + 0.06, 0], [W + 0.14, 0.2, D + 0.14])
     const faces = [[0, W, D / 2, 1], [Math.PI / 2, D, W / 2, 0], [-Math.PI / 2, D, W / 2, 0], [Math.PI, W, D / 2, 0]]
     for (const [turn, width, out, front] of faces) k.group(0, 0, 0, turn, () => {
       if (front && !f && shop) return shopFront(k, r, width, out, trim)
@@ -113,14 +116,17 @@ export function house(k, r, { w, d, floors, shop }) {
         else if (front || r() < 0.6) windowAt(k, r, x, y + 1.45, out, trim, 0.85 + r() * 0.15)
       }
       if (front && f === 1 && r() < 0.45) { // balcony
+        k.mute = wrecked
         k.box(wood, PLANKS, [0, y + 0.12, out + 0.6], [width * 0.8, 0.14, 1.2])
         k.box(trim, PLAIN, [0, y + 1, out + 1.15], [width * 0.8, 0.08, 0.08])
         for (let i = 0; i <= 7; i++) k.box(trim, PLAIN, [(i / 7 - 0.5) * width * 0.78, y + 0.55, out + 1.15], [0.05, 0.9, 0.05])
         plant(k, r, width * 0.3, y + 0.2, out + 0.85)
+        k.mute = false
       }
     })
   }
   const top = base + floors * fh, style = r()
+  k.mute = wrecked
   k.box(darkWood, PLAIN, [0, top - 0.12, 0], [W + 0.1, 0.24, D + 0.1])
   if (style < 0.5) {
     const rise = roofGable(k, r, W, D, top, roof)
@@ -144,21 +150,24 @@ export function house(k, r, { w, d, floors, shop }) {
     k.add('tube', wood, PLANKS, [-W * 0.28, top + 1.4, -D * 0.25], [0.75, 1.3, 0.75])
     k.add('cone', roof, CONE_TILES, [-W * 0.28, top + 2.35, -D * 0.25], [0.95, 0.7, 0.95])
   }
-  k.decay = null
+  k.mute = false; k.decay = null
   // What fell, and the sand that has drifted over it.
   const heap = wrecked ? 26 : fate < 0.72 ? 7 : 2
   for (let i = 0; i < heap; i++) {
     const x = (r() - 0.5) * (W + 1.4), z = D / 2 + 0.25 + r() * r() * 1.7
     if (Math.abs(x - (k.doorX ?? 99)) < 1.25) continue
     const s = 0.18 + r() * 0.34
-    k.box(pick(r, [wall, stone, '#8a5a47', '#8a5a47']), i % 3 ? STONE : PLASTER, [x, s * 0.3, z], [s * 1.7, s, s * 1.2], [r() * 1.2, r() * 3, r() * 1.2])
+    k.box(pick(r, [wall, stone, '#8a5a47', '#8a5a47']), i % 3 ? STONE : PLASTER, [x, k.floor(x, z) + s * 0.2, z], [s * 1.7, s, s * 1.2], [r() * 1.2, r() * 3, r() * 1.2])
   }
   if (wrecked) {
-    for (let i = 0; i < 5; i++) k.box(darkWood, PLANKS, [(r() - 0.5) * W, 1.1 + r() * 0.8, (r() - 0.4) * D], [0.16, 3 + r() * 1.6, 0.16], [0.6 + r() * 0.7, r() * 6, r() * 0.8])
-    for (let i = 0; i < 5; i++) k.box(roof, TILES, [(r() - 0.5) * W, tall * 0.42 + r() * 0.5, (r() - 0.5) * D * 0.7], [1 + r(), 0.14, 0.8 + r()], [r() - 0.5, r() * 3, r() - 0.5])
+    for (let i = 0; i < 5; i++) { // rafters, lying where they landed on the ground floor
+      const x = (r() - 0.5) * W * 0.4, y = 0.62 + i * 0.1 + r() * 0.05, z = (r() - 0.4) * D * 0.3, long = Math.min(D, W) * (0.5 + r() * 0.25)
+      k.box(darkWood, PLANKS, [x, y, z], [0.16, long, 0.16], [1.5, r() * 6, r() * 0.8 * 0])
+    }
+    for (let i = 0; i < 5; i++) k.box(roof, TILES, [(r() - 0.5) * W * 0.6, 0.62 + r() * 0.12, (r() - 0.5) * D * 0.55], [1 + r(), 0.14, 0.8 + r()], [(r() - 0.5) * 0.2, r() * 3, (r() - 0.5) * 0.2])
   }
-  for (const s of [-1, 1]) k.add('blob', sand, SAND, [s * W * 0.5, -0.1, D / 2 + 0.2], [1 + r() * 0.8, 0.45 + r() * 0.6, 0.8 + r() * 0.5])
-  if (Math.abs(k.doorX ?? 0) > 1) k.add('blob', sand, SAND, [0, -0.12, D / 2 + 0.3], [1.1, 0.4 + r() * 0.35, 0.7])
+  for (const s of [-1, 1]) k.add('blob', sand, SAND, [s * W * 0.5, k.floor(s * W * 0.5, D / 2 + 0.2) - 0.1, D / 2 + 0.2], [1 + r() * 0.8, 0.45 + r() * 0.6, 0.8 + r() * 0.5])
+  if (Math.abs(k.doorX ?? 0) > 1) k.add('blob', sand, SAND, [0, k.floor(0, D / 2 + 0.3) - 0.12, D / 2 + 0.3], [1.1, 0.4 + r() * 0.35, 0.7])
 }
 
 function rope(k, a, b, sag, color = '#6b5648') {
@@ -226,16 +235,17 @@ export function clutter(k, r) {
 
 export function stall(k, r) {
   const c = pick(r, paints)
-  k.decay = () => 0.33
   k.box(wood, PLANKS, [0, 0.55, 0], [1.1, 1.1, 2.4])
   for (const [x, z] of [[-0.5, -1.1], [-0.5, 1.1], [0.5, -1.1], [0.5, 1.1]]) k.box(darkWood, PLAIN, [x, 1.4, z], [0.08, 2.8, 0.08])
+  k.decay = () => 0.22
   k.box(c, STRIPES, [0, 2.75, 0], [1.9, 0.09, 2.8], [0, 0, 0.18])
+  k.decay = null
   for (let i = 0; i < 8; i++) k.add('blob', pick(r, lumps), PLAIN, [(r() - 0.5) * 0.9, 1.2 + r() * 0.12, (r() - 0.5) * 2.1], [0.15, 0.15, 0.15])
   k.decay = null
 }
 
 export function gate(k) {
-  k.decay = (y) => 0.2 + 0.03 * Math.max(0, y - 4)
+  k.decay = () => 0.22
   for (const s of [-1, 1]) {
     k.box(stone, STONE, [s * 5.2, 3, 0], [2.4, 9, 2.4]); k.box(cream, STONE, [s * 5.2, 7.6, 0], [2.9, 0.5, 2.9])
     k.add('pyramid', '#3c86a0', CONE_TILES, [s * 5.2, 8.9, 0], [3.4, 2.2, 3.4]); lantern(k, s * 3.7, 4.6, 1.2, 1.5)
@@ -248,7 +258,7 @@ export function gate(k) {
 
 export function bridge(k, r, half) {
   k.wall = '#f7de97'
-  k.decay = (y) => 0.2 + 0.035 * Math.max(0, y - 5)
+  k.decay = () => 0.22
   k.box(stone, STONE, [0, 5.6, 0], [half * 2, 0.5, 3.4])
   k.add('arch', stone, STONE, [0, 1.9, 0], [half * 0.86, 3.5, 7.4])
   k.box('#f7de97', PLASTER, [0, 7.1, 0], [half * 2, 2.6, 3])
@@ -313,13 +323,13 @@ export function fountain(k) {
   k.add('ball', pale, PLAIN, [0, 3.8, -0.66], [0.1, 0.55, 0.4])
 }
 
-export function oldTree(k, r) {
-  let p = [0, 0, 0]
-  for (let i = 0; i < 6; i++) { k.add('taper', '#8c6248', PLAIN, [p[0], i * 1.1 + 0.5, p[2]], [1.15 - i * 0.12, 1.5, 1.15 - i * 0.12], [0, i, (i % 2 ? 1 : -1) * 0.12]); p = [Math.sin(i * 1.3) * 0.35, 0, Math.cos(i * 1.7) * 0.3] }
-  for (let i = 0; i < 6; i++) { const a = i * 1.05; k.box('#8c6248', PLAIN, [Math.cos(a) * 1.5, 6.2, Math.sin(a) * 1.5], [3.4, 0.36, 0.36], [0, -a, 0.55]); k.add('taper', '#8c6248', PLAIN, [Math.cos(a) * 1.2, 0.1, Math.sin(a) * 1.2], [0.35, 1.8, 0.35], [Math.sin(a) * 1, 0, -Math.cos(a) * -1]) }
-  for (let i = 0; i < 26; i++) { const a = r() * 6.3, d = 0.8 + r() * 2.6; k.add(pick(r, growths), pick(r, coralHues), CORAL, [Math.cos(a) * d, 5.6 + d * 0.62 + r() * 0.3, Math.sin(a) * d], [0.8 + r() * 0.8, 0.7 + r() * 0.7, 0.8 + r() * 0.8], [(r() - 0.5) * 0.6, r() * 6, (r() - 0.5) * 0.6]) }
-  for (let i = 0; i < 16; i++) { const a = r() * 6.3, d = 1.4 + r() * 1.8, h = 0.8 + r() * 1.8; k.box('#5c7342', CLOTH, [Math.cos(a) * d, 5.9 + d * 0.5 - h / 2, Math.sin(a) * d], [0.18 + r() * 0.2, h, 0.03], [0, a, 0]) }
-  for (let i = 0; i < 9; i++) { const a = i * 0.7, d = 2.4 + (i % 3) * 0.7, y = 5 - (i % 4) * 0.55; k.box('#6b5648', PLAIN, [Math.cos(a) * d, y + 1.1, Math.sin(a) * d], [0.03, 2, 0.03]); lantern(k, Math.cos(a) * d, y, Math.sin(a) * d, 1.2) }
+export function coralGarden(k, r) { // a stone planter whose tree rotted away long ago
+  k.add('tube', stone, STONE, [0, 0.1, 0], [2.3, 1, 2.3]); k.add('tube', sand, SAND, [0, 0.58, 0], [2, 0.1, 2])
+  for (let i = 0; i < 46; i++) {
+    const a = r() * 6.3, d = Math.sqrt(r()) * 3.1, on = d < 1.9, x = Math.cos(a) * d, z = Math.sin(a) * d, s = (on ? 0.85 - d * 0.2 : 0.45) * (0.7 + r() * 0.5)
+    if (d > 1.9 && d < 2.35) continue
+    k.add(growths[Math.floor(a * 0.95) % 5], coralHues[Math.floor(a * 1.2) % coralHues.length], CORAL, [x, on ? 0.6 : k.floor(x, z), z], [s, s, s], [0, r() * 6, 0])
+  }
 }
 
 export function bellTower(k, r) {
@@ -334,7 +344,7 @@ export function bellTower(k, r) {
     k.add('arch', cream, PLAIN, [0, 18.6, 2.2], [1.9, 1.5, 1.6])
   })
   k.box(cream, STONE, [0, 16.2, 0], [5.6, 0.5, 5.6]); k.box(cream, STONE, [0, 20.2, 0], [5.8, 0.6, 5.8])
-  k.add('taper', '#d9a236', PLAIN, [0, 18.1, 0], [1.1, 1.7, 1.1]); k.add('ball', '#a87420', PLAIN, [0, 17.2, 0], [0.26, 0.26, 0.26])
+  k.box(iron, PLAIN, [0, 19.4, 0], [0.2, 1.3, 0.2]); k.add('taper', '#d9a236', PLAIN, [0, 18.1, 0], [1.1, 1.7, 1.1]); k.add('ball', '#a87420', PLAIN, [0, 17.2, 0], [0.26, 0.26, 0.26])
   k.add('pyramid', '#3c86a0', CONE_TILES, [0, 23, 0], [6.8, 5.2, 6.8]); k.add('ball', '#ffd35c', PLAIN, [0, 25.8, 0], [0.32, 0.32, 0.32])
   k.decay = null
 }
@@ -352,18 +362,19 @@ export function lightTower(k) {
 }
 
 export function windmill(k, r) {
-  k.decay = () => 0.25; k.add('taper', '#fff6e2', STONE, [0, 4, 0], [3, 10, 3]); k.add('cone', '#d8513b', CONE_TILES, [0, 10.4, 0], [2.7, 3, 2.7]); doorAt(k, r, 0, 2.9, '#4a68b8', 'workshop')
+  k.decay = () => 0.25; k.add('taper', '#fff6e2', STONE, [0, 4, 0], [3, 10, 3]); k.add('cone', '#d8513b', CONE_TILES, [0, 10.4, 0], [2.7, 3, 2.7]); doorAt(k, r, 0, 2.9, '#4a68b8', 'workshop'); k.decay = null
   for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; k.box(darkWood, PLAIN, [Math.sin(a) * -2.8, 9 + Math.cos(a) * 2.8, 3], [0.16, 5.8, 0.12], [0, 0, a]); k.box('#fff0d0', STRIPES, [Math.sin(a) * -3.2 + Math.cos(a) * 0.5, 9 + Math.cos(a) * 3.2 + Math.sin(a) * 0.5, 3], [0.95, 4.4, 0.06], [0, 0, a]) }
   k.add('ball', '#ffd35c', PLAIN, [0, 9, 3.05], [0.36, 0.36, 0.3]); k.decay = null
 }
 
 export function wreck(k) { // a fishing boat that came to rest in the square
-  k.decay = () => 0.3
+  k.decay = () => 0.22
   k.add('hull', '#d8513b', PLANKS, [0, 2, 0], [1.75, 2, 4.8]); k.add('hull', cream, PLAIN, [0, 2.12, 0], [1.72, 0.55, 4.75])
   k.add('ball', '#c08a55', PLANKS, [0, 2.05, 0], [1.6, 0.12, 4.2])
   for (const s of [-1, 1]) for (let i = 0; i < 9; i++) { const t = (i - 4) / 4.4; k.box(cream, PLAIN, [s * 1.72 * Math.sqrt(1 - t * t) * (1 - 0.25 * t * t), 2.2 + t * t * 0.62, t * 4.75], [0.16, 0.3, 1.2], [-t * 0.26, -s * t * 0.75, 0]) }
   k.box('#fff0d0', PLANKS, [0, 3, -1.5], [1.6, 2, 2]); k.box('#3c86a0', PLAIN, [0, 4.1, -1.5], [2, 0.2, 2.5])
   for (const s of [-1, 1]) k.group(0, 0, -1.5, s * Math.PI / 2, () => k.box(warm, GLASS, [0, 3.2, 0.78], [1, 0.8, 0.1]))
+  k.decay = null
   k.box(wood, PLAIN, [0, 4.4, 1.4], [0.16, 5.4, 0.16]); k.box(wood, PLAIN, [0, 5.4, 2.4], [0.1, 0.1, 2.6], [-0.5, 0, 0])
   k.decay = null
 }
@@ -373,5 +384,5 @@ export function cafe(k, r) {
     k.add('tube', cream, PLAIN, [x, 0.95, z], [0.62, 0.08, 0.62]); k.box(iron, PLAIN, [x, 0.45, z], [0.08, 0.95, 0.08])
     for (const a of [0.6, 3.5]) { const cx = x + Math.cos(a) * 1, cz = z + Math.sin(a); k.add('tube', '#24808a', PLAIN, [cx, 0.55, cz], [0.3, 0.07, 0.3]); k.box('#24808a', PLAIN, [cx, 0.27, cz], [0.07, 0.55, 0.07]); k.box('#24808a', PLAIN, [cx + Math.cos(a) * 0.28, 0.95, cz + Math.sin(a) * 0.28], [0.08, 0.7, 0.45], [0, -a, 0]) }
   }
-  k.box(darkWood, PLAIN, [1.9, 1.6, 1.5], [0.08, 2.6, 0.08]); k.decay = () => 0.36; k.add('cone', '#e6a830', STRIPES, [1.9, 3, 1.5], [1.7, 0.7, 1.7]); k.decay = null
+  k.box(darkWood, PLAIN, [1.9, 1.6, 1.5], [0.08, 2.6, 0.08]); k.decay = () => 0.22; k.add('cone', '#e6a830', STRIPES, [1.9, 3, 1.5], [1.7, 0.7, 1.7]); k.decay = null
 }

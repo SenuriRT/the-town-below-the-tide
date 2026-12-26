@@ -25,7 +25,7 @@ export function epitaph(id) {
   const people = [elder]
   if (r() < 0.45) { // buried beside someone
     const year = f.elder.born + Math.floor(r() * 7) - 3
-    const names = ['Agnes', 'Walter', 'Edith', 'Magnus', 'Clara', 'Ansel', 'Ida', 'Bruno', 'Sofia', 'Edgar'].filter((n) => n !== elder.name)
+    const names = f.elder.skirt ? ['Walter', 'Magnus', 'Ansel', 'Bruno', 'Edgar'] : ['Agnes', 'Edith', 'Clara', 'Ida', 'Sofia'] // husband and wife
     people.push({ name: pick(r, names), from: born(r, year), to: born(r, Math.min(1956, year + 58 + Math.floor(r() * 26))) })
   }
   return { family: f.name, people, words: r() < 0.3 ? `A life of ${trade}.` : sayings[(id * 7 + 3) % sayings.length] }
@@ -77,7 +77,7 @@ function build() {
   }
   let n = 0
   for (const z of [11.5, 8.3, 5.1, 1.9, -1.3, -4.5, -7.7]) for (const x of [-12.2, -9, -5.8, -2.7, 2.7, 5.8, 9, 12.2]) {
-    if (Math.abs(x) > 8 && z === -1.3) continue // the trees have this row
+    if (Math.abs(x) > 8 && z === -1.3) continue // left open, for the reef
     const id = (n++ * 17 + 4) % 125, who = epitaph(id), c = pick(r, pale), fallen = r() < 0.1
     const px = x + (r() - 0.5) * 0.7, pz = z + (r() - 0.5) * 0.6, y = level(px, pz)
     k.group(px, y, pz, (r() - 0.5) * 0.3, () => {
@@ -112,15 +112,17 @@ function build() {
 
   // ---- the chapel: a front wall, some of the sides, and not much sky kept out ----
   k.group(0, level(0, -14), -14, 0, () => {
-    k.decay = (y) => 0.25 + 0.035 * Math.max(0, y - 1.5)
-    for (const s of [-1, 1]) { k.box('#a39a86', STONE, [s * 2.45, 2, 2.4], [2.1, 4.4, 0.5]); k.box('#978f7d', STONE, [s * 3.3, 1.7, 0], [0.45, 3.8, 4.8]) }
-    k.box('#978f7d', STONE, [0, 2, -2.4], [7, 4.4, 0.45]); k.box('#a39a86', STONE, [0, 3.65, 2.4], [2.9, 1.1, 0.5]); k.add('gable', '#a39a86', STONE, [0, 4.15, 2.4], [7.1, 2.8, 0.5]); k.add('gable', '#978f7d', STONE, [0, 4.15, -2.4], [7, 2.8, 0.45])
-    k.decay = () => 0.46
-    for (const s of [-1, 1]) k.box('#6f5a4c', TILES, [s * 1.95, 5.4, 0], [4.9, 0.16, 5.4], [0, 0, -s * 0.68])
+    k.decay = (y) => 10.32 + (y - 1.7) / 3 // the sides and back, broken off unevenly
+    for (const s of [-1, 1]) k.box('#978f7d', STONE, [s * 3.3, 1.7, 0], [0.45, 3.8, 4.8])
+    k.box('#978f7d', STONE, [0, 2, -2.4], [7, 4.4, 0.45])
+    k.decay = () => 0.16 // the front still stands
+    for (const s of [-1, 1]) k.box('#a39a86', STONE, [s * 2.45, 2, 2.4], [2.1, 4.4, 0.5])
+    k.box('#a39a86', STONE, [0, 3.65, 2.4], [2.9, 1.1, 0.5]); k.add('gable', '#a39a86', STONE, [0, 4.15, 2.4], [7.1, 2.8, 0.5]);
     k.decay = null
     k.add('arch', '#b3aa96', PLAIN, [0, 2.7, 2.62], [1.35, 1, 0.7]); k.add('ring', '#b3aa96', PLAIN, [0, 5.05, 2.66], [0.6, 0.6, 0.7]); k.add('tube', '#1b2524', PLAIN, [0, 5.05, 2.62], [0.52, 0.08, 0.52], [east, 0, 0]); for (let i = 0; i < 3; i++) k.box('#b3aa96', PLAIN, [0, 5.05, 2.7], [0.05, 1.05, 0.05], [0, 0, i * 1.047])
     for (const s of [-1, 1]) k.box('#a39a86', STONE, [s * 0.5, 7.2, 2.4], [0.24, 1.3, 0.4]); k.add('gable', '#6f5a4c', PLAIN, [0, 7.8, 2.4], [1.5, 0.5, 0.6]); k.add('taper', '#8a7440', PLAIN, [0, 7.2, 2.4], [0.24, 0.42, 0.24])
-    for (let i = 0; i < 6; i++) k.box(dark, PLANKS, [(r() - 0.5) * 4, 1.2 + r(), (r() - 0.5) * 3], [0.16, 3 + r() * 1.5, 0.16], [0.6 + r() * 0.5, r() * 6, r() * 0.6])
+    for (let i = 0; i < 6; i++) k.box(dark, PLANKS, [(r() - 0.5) * 3, 0.1 + i * 0.05, (r() - 0.5) * 1.5], [0.16, 2.2 + r(), 0.16], [1.5, r() * 6, 0]) // the roof, on the floor
+    for (let i = 0; i < 7; i++) k.box('#6f5a4c', TILES, [(r() - 0.5) * 5, 0.08, (r() - 0.5) * 3.4], [0.8 + r(), 0.12, 0.6 + r() * 0.6], [0.06, r() * 6, 0.05])
     for (const s of [-1, 1]) for (let i = 0; i < 2; i++) { k.box(wood, PLANKS, [s * 1.6, 0.5, 0.9 - i * 1.4], [1.7, 0.08, 0.4], [0, 0, (r() - 0.5) * 0.15]); k.box(wood, PLANKS, [s * 1.6, 0.85, 0.68 - i * 1.4], [1.7, 0.4, 0.06]) }
     k.box('#b3aa96', PLAIN, [0, 0.5, -1.7], [1.5, 1, 0.6]); for (const x of [-0.5, -0.2, 0.35]) k.add('stick', '#e0d5b0', PLAIN, [x, 1.12, -1.7], [0.05, 0.26, 0.05])
     for (let i = 0; i < 24; i++) { const s = 0.15 + r() * 0.3; k.box('#978f7d', STONE, [(r() - 0.5) * 8, s * 0.3, 2.9 + r() * 1.6 * (Math.abs(i - 12) > 3 ? 1 : 0.2)], [s * 1.6, s, s], [r(), r() * 3, r()]) }
@@ -135,11 +137,11 @@ function build() {
   })
   curios.push({ at: new THREE.Vector3(0, level(0, -9.4) + 1.3, -8.9), text: 'The Town, 1402 to 1957. It was carved while the harbour was still dry. Nobody would say who ordered it.' })
 
-  // ---- two old yews, a bench between them and the path, a spade left standing ----
-  for (const s of [-1, 1]) k.group(s * 10.6, level(s * 10.6, -1.2), -1.2, r() * 6, () => {
-    k.add('taper', dark, PLANKS, [0, 1.5, 0], [0.42, 3.4, 0.42], [0.08, 0, 0.1])
-    for (let i = 0; i < 8; i++) { const a = i * 0.785 + r() * 0.3, l = 1.5 + r() * 1.1; k.add('stick', dark, PLAIN, [Math.cos(a) * l * 0.4, 3.1 + l * 0.28, Math.sin(a) * l * 0.4], [0.1, l * 1.2, 0.1], [Math.sin(a) * 0.85, 0, -Math.cos(a) * 0.85]); for (let j = 0; j < 5; j++) k.box('#51663c', 6, [Math.cos(a) * (0.7 + j * 0.32), 3.2 + j * 0.12 - 0.5, Math.sin(a) * (0.7 + j * 0.32)], [0.24, 1.2 + r() * 1.3, 0.03], [0, a, 0]) }
-  })
+  // ---- two reefs where the yews once stood, a bench by the path, a spade left standing ----
+  for (const s of [-1, 1]) for (let i = 0; i < 26; i++) {
+    const a = r() * 6.3, d = Math.sqrt(r()) * 1.9, x = s * 10.6 + Math.cos(a) * d * 1.3, z = -1.2 + Math.sin(a) * d, size = (0.75 - d * 0.22) * (0.7 + r() * 0.5)
+    k.add(['staghorn', 'brain', 'fan', 'tubes', 'table'][Math.floor(a + s + 1) % 5], coralHues[Math.floor(a * 1.2 + s + 1) % coralHues.length], CORAL, [x, level(x, z), z], [size, size, size], [0, r() * 6, 0])
+  }
   k.group(-3.4, level(-3.4, 13.3), 13.3, 0, () => { for (let i = 0; i < 3; i++) k.box(wood, PLANKS, [0, 0.48, -0.16 + i * 0.16], [1.7, 0.05, 0.13]); for (const y of [0.72, 0.92]) k.box(wood, PLANKS, [0, y, -0.27], [1.7, 0.14, 0.05]); for (const s of [-0.7, 0.7]) k.box(iron, PLAIN, [s, 0.35, -0.05], [0.07, 0.8, 0.5]) }, null, [0.03, 0.05])
   curios.push({ at: new THREE.Vector3(-3.4, level(-3.4, 13.3) + 0.75, 13.3), text: 'A bench, worn in two places, side by side.' })
   k.group(8.4, level(8.4, -11.6), -11.6, 0.4, () => { k.box(wood, PLAIN, [0, 0.95, 0], [0.05, 1.3, 0.05], [0.12, 0, 0.1]); k.box(wood, PLAIN, [-0.06, 1.6, 0.08], [0.26, 0.05, 0.05]); k.box(iron, PLAIN, [0.06, 0.2, -0.08], [0.25, 0.4, 0.04], [0.12, 0, 0.1]); k.add('ball', silt, SAND, [1.2, 0, 0], [0.9, 0.5, 0.7]) })

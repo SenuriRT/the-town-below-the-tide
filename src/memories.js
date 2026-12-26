@@ -12,12 +12,13 @@ const words = ['nothing', 'one', 'two', 'three', 'four', 'five', 'six', 'seven',
 /** No two homes share a family. */
 export function family(id) {
   const r = random(id * 613 + 77), n = (id * 41 + 5) % (starts.length * ends.length), used = new Set()
-  const person = (born, old) => {
-    const side = r() < 0.5 ? 0 : 1
+  const person = (born, old, woman) => {
+    const roll = r() < 0.5, side = woman ?? roll ? 0 : 1
     let name; do name = pick(r, firsts[side]); while (used.has(name)); used.add(name)
     return { name, born, skirt: side === 0, old, hair: pick(r, ['#2a2019', '#4a3524', '#6d4f33', '#8a6a45']), style: Math.floor(r() * 4), hat: Math.floor(r() * 4), coat: 0.25 + r() * 0.55, month: Math.floor(r() * 12), day: 1 + Math.floor(r() * 28) }
   }
-  const born = 1886 + Math.floor(r() * 34), parents = [person(born), person(born + Math.floor(r() * 6) - 2)], kids = []
+  const born = 1886 + Math.floor(r() * 34), parents = [person(born)], kids = []
+  parents.push(person(born + Math.floor(r() * 6) - 2, false, !parents[0].skirt)) // a husband and a wife
   let year = Math.max(...parents.map((p) => p.born)) + 21 + Math.floor(r() * 6)
   const wed = year - 1
   for (let i = 0, count = 1 + Math.floor(r() * 4); i < count; i++) { kids.push(person(year)); year += 1 + Math.floor(r() * 4) }
@@ -73,8 +74,8 @@ function figure(c, r, p, x, foot, tall) {
   blob(grey(0.92), () => { c.moveTo(x - head * 0.5, neck - 2); c.lineTo(x, neck + head * 0.9); c.lineTo(x + head * 0.5, neck - 2); c.closePath() })
   // head, hair, hat
   const y = top + head * 1.05, hair = p.age > 58 ? grey(0.78) : p.hair
-  if (p.skirt && p.style < 3) {
-    if (p.style === 0) blob(hair, () => c.arc(x, y - head * 1.15, head * 0.48, 0, 7)) // up in a bun
+  if (p.skirt) {
+    if (p.style % 3 === 0) blob(hair, () => c.arc(x, y - head * 1.15, head * 0.48, 0, 7)) // up in a bun
     else for (const s of [-1, 1]) blob(hair, () => c.ellipse(x + s * head * 0.88, y + head * (p.style === 1 ? 0.3 : 0.6), head * 0.3, head * (p.style === 1 ? 0.7 : 1.05), s * -0.12, 0, 7)) // bobbed, or long
   }
   blob(skin, () => c.ellipse(x, y, head * 0.92, head * 1.05, 0, 0, 7))
@@ -117,7 +118,7 @@ export function develop({ scene, who, date, seed, sign }) {
     box(0.45, L, T, W, H, false); for (let i = 0; i < 9; i++) { const g = c.createLinearGradient(L + i * 55, 0, L + i * 55 + 55, 0); g.addColorStop(0, grey(0.36)); g.addColorStop(0.5, grey(0.56)); g.addColorStop(1, grey(0.36)); c.fillStyle = g; c.fillRect(L + i * 55, T, 56, H) }
     floor(foot - 30, 0.62)
     if (scene === 'portrait') { shape(0.2, [180, B], [186, 150], [326, 150], [332, B]); figure(c, r, who[0], 256, B + 190, 420) }
-    else { lineUp(c, r, who.map((p, i) => ({ ...p, coat: i ? 0.12 : 0.95, hat: 0 })), foot, 225); for (let i = 0; i < 7; i++) round(0.95, 250 + (r() - 0.5) * 34, 205 + r() * 18, 6); box(0.8, 420, 190, 34, B); round(0.5, 437, 176, 24, 20) }
+    else { lineUp(c, r, who.map((p) => ({ ...p, coat: p.skirt ? 0.95 : 0.12, hat: 0 })), foot, 225); for (let i = 0; i < 7; i++) round(0.95, 250 + (r() - 0.5) * 34, 205 + r() * 18, 6); box(0.8, 420, 190, 34, B); round(0.5, 437, 176, 24, 20) }
   } else if (scene === 'birthday') {
     wall(0.68); for (let i = 0; i < 8; i++) shape(i % 2 ? 0.9 : 0.35, [40 + i * 56, 44 + Math.sin(i) * 6], [72 + i * 56, 46], [56 + i * 56, 74]); lineUp(c, r, who, foot + 14, 205); box(0.95, 70, 236, 372, 80); round(0.92, 256, 232, 46, 10); box(0.88, 224, 196, 64, 32); const age = Math.max(1, Math.min(13, who[0].age)); for (let i = 0; i < age; i++) { const x = 228 + (i + 0.5) * 56 / age; c.fillStyle = grey(0.2); c.fillRect(x, 182, 2, 14); round(1, x + 1, 179, 2.5, 4) } for (let i = 0; i < 5; i++) round(0.8, 100 + i * 78, 262, 17, 6)
   } else if (scene === 'school') {

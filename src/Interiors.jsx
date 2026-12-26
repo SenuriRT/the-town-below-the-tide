@@ -6,7 +6,7 @@ import { GLASS, Kit, PLAIN, PLANKS } from './kit.js'
 import { doors } from './buildings.js'
 import { common, paint, shared } from './paint.js'
 import { develop, PHOTO } from './memories.js'
-import { furnish } from './rooms.js'
+import { furnish, roomAt, route } from './rooms.js'
 import { Sparkles } from './Sparkles.jsx'
 import { town } from './Town.jsx'
 import { townMaterial } from './townMaterial.js'
@@ -29,8 +29,20 @@ export const enter = (door) => {
 export const leave = () => { if (live.visit?.phase === 'room') live.visit = { ...live.visit, phase: 'closing', t: 0 } }
 
 /** Glides up to a point in the room and turns to face it. Everything here is in the room's own space. */
-const place = { at: new THREE.Vector3(), goal: new THREE.Vector3(), room: null }
+const place = { at: new THREE.Vector3(), goal: new THREE.Vector3(), room: null, path: [] }
 const hold = (v, { x, y, z }) => v.set(clamp(v.x, ...x), clamp(v.y, ...y), clamp(v.z, ...z))
+const within = (a, x, z, slack = 0) => x > a.x[0] - slack && x < a.x[1] + slack && z > a.z[0] - slack && z < a.z[1] + slack
+/** Walls are solid: slide along them, and pass only through doorways. */
+function steer(goal, from, { areas, ways, bounds }) {
+  hold(goal, bounds)
+  const free = (x, z) => areas.some((a) => within(a, x, z)) || ways.some((a) => within(a, x, z))
+  if (!free(goal.x, goal.z)) {
+    if (free(goal.x, from.z)) goal.z = from.z
+    else if (free(from.x, goal.z)) goal.x = from.x
+    else { goal.x = from.x; goal.z = from.z }
+  }
+  if (!areas.some((a) => within(a, goal.x, goal.z))) goal.y = Math.min(goal.y, 1.95) // mind the lintel
+}
 function approach(world, near = 0.95, low = 0) { // `low` looks a little below the point, leaving room for its note
   if (live.visit?.phase !== 'room') return
   const point = world.clone().applyMatrix4(place.room.frame.clone().invert())
@@ -38,6 +50,13 @@ function approach(world, near = 0.95, low = 0) { // `low` looks a little below t
   const back = low ? new THREE.Vector3(clamp((place.at.x - point.x) * 0.15, -0.3, 0.3), 0.3, 1) : place.at.clone().sub(point)
   place.goal.copy(point).addScaledVector(back.normalize(), low ? near : Math.min(near, place.at.distanceTo(point)))
   hold(place.goal, place.room.bounds)
+  place.path = []
+  if (place.room.areas) {
+    // Stand in the same room as the thing itself, on the side it was seen from.
+    const { areas } = place.room, target = areas[roomAt(areas, point.clone().addScaledVector(back, 0.25))]
+    hold(place.goal, target)
+    place.path = route(place.room, place.at, place.goal)
+  }
   const to = point.sub(place.goal)
   if (to.length() < 0.15) return
   to.y -= low
@@ -90,23 +109,45 @@ function useLeaves() {
   }, [])
 }
 
-// Murky daylight: bright by the window, a pool of it on the floor, gloom in the corners.
+// Murky daylight: each room has its own window, a pool of light on the floor, and gloom in the corners.
+// Where the roof is gone, the light comes straight down instead.
 const daylight = `
   vec3 q = vWorld - uHome;
-  vec3 toWindow = uPane + vec3(0., 0., .25) - q;
-  float far = length(toWindow);
-  float reach = (.35 + .65 * max(dot(N, toWindow / far), 0.)) / (1. + far * far * .085) + brush * .16;
-  vec3 room = base * mix(vec3(.24, .30, .29), vec3(.62, .66, .52), smoothstep(.13, .17, reach));
-  room = mix(room, base * vec3(1.12, 1.14, .84), smoothstep(.30, .35, reach));
-  vec2 hit = q.xy + vec2(.26, .82) * (q.z - uPane.z);
-  float inside = step(abs(hit.x - uPane.x), .72) * step(abs(hit.y - 1.85), .64) * step(.07, abs(hit.x - uPane.x)) * step(.04, abs(hit.y - 1.9));
-  room = mix(room, base * vec3(1.75, 1.7, 1.15), inside * smoothstep(.2, .5, max(N.y, N.z)) * .8);
+  vec3 room = base * vec3(.24, .30, .29);
+  float glow = 0.;
+  for (int i = 0; i < 5; i++) {
+    vec4 cell = uCells[i];
+    if (q.x < cell.x || q.x > cell.y || q.z < cell.z || q.z > cell.w) continue;
+    vec4 pane = uPanes[i];
+    vec3 toWindow = pane.xyz + vec3(0., 0., .25 * pane.w) - q;
+    float far = length(toWindow);
+    float reach = (.35 + .65 * max(dot(N, toWindow / far), 0.)) / (1. + far * far * .075) + brush * .16;
+    room = base * mix(vec3(.27, .33, .31), vec3(.62, .66, .52), smoothstep(.13, .17, reach));
+    room = mix(room, base * vec3(.98, 1., .78), smoothstep(.32, .37, reach));
+    float deep = (q.z - pane.z) * pane.w;
+    vec2 hit = q.xy + vec2(.26, .82) * deep;
+    float inside = step(abs(hit.x - pane.x), .72) * step(abs(hit.y - 1.85), .64) * step(.07, abs(hit.x - pane.x)) * step(.04, abs(hit.y - 1.9));
+    room = mix(room, base * vec3(1.45, 1.42, 1.02), inside * smoothstep(.2, .5, max(N.y, N.z * pane.w)) * .8);
+  }
+  float sky = uOpen * (.3 + .7 * max(N.y, 0.)) + brush * .2;
+  room = max(room, base * mix(vec3(.5, .58, .5), vec3(.98, 1.06, .82), smoothstep(.42, .5, sky)) * step(.01, uOpen));
   col = room;`
 
+const open = new THREE.ShaderMaterial({
+  side: THREE.BackSide, uniforms: shared,
+  vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: `${common} varying vec3 vDir; void main(){ vec3 dir = normalize(vDir); vec3 col = waterTone(dir); vec2 p = dir.xz / max(dir.y, .12) * 3.;
+    col += vec3(.16, .18, .1) * strokes(p + uTime * .05) * smoothstep(.35, .8, dir.y); gl_FragColor = vec4(col, 1.); \n#include <colorspace_fragment>\n }`,
+})
 function Furnished({ room }) {
-  const { geometry, pictures, pane, size } = room
+  const { geometry, pictures, panes, cells, size } = room
   const [material, prints, album] = useMemo(() => {
-    const uniforms = { uHome: { value: room.home }, uPane: { value: pane } }, head = 'uniform vec3 uHome, uPane;'
+    const five = (make) => Array.from({ length: 5 }, (_, i) => (cells[i] ? make(i) : new THREE.Vector4(9, 9, 9, 9)))
+    const uniforms = {
+      uHome: { value: room.home }, uOpen: { value: room.open ? 1 : 0 },
+      uPanes: { value: five((i) => new THREE.Vector4(...panes[i].at, panes[i].street ? -1 : 1)) },
+      uCells: { value: five((i) => new THREE.Vector4(cells[i].x0 - (cells[i].x0 <= -size.w / 2 ? 1 : 0), cells[i].x1 + (cells[i].x1 >= size.w / 2 ? 1 : 0), cells[i].z0 - (cells[i].street ? 0 : 1), cells[i].z1 + (cells[i].street ? 1 : 0))) },
+    }, head = 'uniform vec3 uHome; uniform vec4 uPanes[5], uCells[5]; uniform float uOpen;'
     // Every photograph in the room, one below the other in a single picture.
     const sheet = document.createElement('canvas')
     sheet.width = PHOTO.w; sheet.height = PHOTO.h * room.photos.length
@@ -119,28 +160,29 @@ function Furnished({ room }) {
       paint({ uniforms: { ...uniforms, uAlbum: { value: album } }, head: `${head} uniform sampler2D uAlbum; varying vec2 vPic;`, vertexHead: 'attribute vec2 aPic;', deform: 'vPic = aPic;', tint: 'base = texture2D(uAlbum, vPic).rgb * 1.15; wear = .12;', shade: daylight }),
       album,
     ]
-  }, [room, pane])
+  }, [room, panes, cells, size])
   const [beam, light, motes, dust] = useMemo(() => {
     // The beam is the window's outline, stretched down along the light.
-    const z = pane.z + 0.05, long = 2.9, w = 0.72, h = 0.65, points = [], reach = []
-    const corner = (a, b, t) => { points.push(pane.x + a * w - 0.26 * t, 1.85 + b * h - 0.82 * t, z + t); reach.push(1 - t / long) }
+    const long = 2.2, w = 0.72, h = 0.65, points = [], reach = []
     const edges = [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1], [0, -1, 0, 1], [-1, 0, 1, 0]]
-    for (const [a, b, c, d] of edges) { corner(a, b, 0); corner(c, d, 0); corner(c, d, long); corner(a, b, 0); corner(c, d, long); corner(a, b, long) }
+    for (const { at, street } of panes) for (const [a, b, c, d] of edges) {
+      const corner = (a, b, t) => { points.push(at.x + a * w - 0.26 * t, 1.85 + b * h - 0.82 * t, at.z + (t + 0.05) * (street ? -1 : 1)); reach.push(1 - t / long) }
+      corner(a, b, 0); corner(c, d, 0); corner(c, d, long); corner(a, b, 0); corner(c, d, long); corner(a, b, long) }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3)); g.setAttribute('reach', new THREE.Float32BufferAttribute(reach, 1))
     const r = random(8), specks = new THREE.BufferGeometry()
-    specks.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 170 * 3 }, (_, i) => (r() - 0.5) * [size.w, 0, size.d][i % 3] || r() * 3), 3))
+    specks.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 320 * 3 }, (_, i) => (r() - 0.5) * [size.w, 0, size.d][i % 3] || r() * 3), 3))
     const look = { transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: shared }
     return [g, new THREE.ShaderMaterial({
       ...look, blending: THREE.AdditiveBlending,
       vertexShader: 'attribute float reach; varying float vReach; varying vec3 vAt; void main(){ vReach = reach; vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `${common} varying float vReach; varying vec3 vAt; void main(){ float n = noise3(vec3(vAt.x * 3. + vAt.z * .8, vAt.y * 2. + vAt.z * 1.6, uTime * .3)); gl_FragColor = vec4(vec3(.62, .70, .42), .16 * vReach * (.5 + n)); #include <colorspace_fragment>\n }`.replace('#include', '\n#include'),
+      fragmentShader: `${common} varying float vReach; varying vec3 vAt; void main(){ float n = noise3(vec3(vAt.x * 3. + vAt.z * .8, vAt.y * 2. + vAt.z * 1.6, uTime * .3)); gl_FragColor = vec4(vec3(.62, .70, .42), .085 * vReach * (.5 + n)); #include <colorspace_fragment>\n }`.replace('#include', '\n#include'),
     }), specks, new THREE.ShaderMaterial({
       ...look,
       vertexShader: `${common} varying float vOn; void main(){ vec3 p = position; p.y = mod(p.y - uTime * .035, 3.); p.x += sin(uTime * .3 + position.z * 7.) * .15; vec4 view = modelViewMatrix * vec4(p, 1.); vOn = smoothstep(.25, .9, -view.z); gl_Position = projectionMatrix * view; gl_PointSize = clamp(9. / -view.z, 1.5, 7.); }`,
       fragmentShader: 'varying float vOn; void main(){ if (length(gl_PointCoord - .5) > .5) discard; gl_FragColor = vec4(.62, .64, .46, vOn * .55); \n#include <colorspace_fragment>\n }',
     })]
-  }, [pane, size])
+  }, [panes, size])
   useEffect(() => () => [geometry, pictures].forEach((x) => x.dispose()), [geometry, pictures])
   useEffect(() => () => [beam, light, motes, dust, material, prints, album].forEach((x) => x.dispose()), [beam, light, motes, dust, material, prints, album])
   return (
@@ -148,7 +190,7 @@ function Furnished({ room }) {
       <mesh geometry={geometry} material={material} onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.point) } }} />
       <mesh geometry={pictures} material={prints} />
       {/* open water, seen through whatever has fallen in */}
-      <mesh position-y={3}><sphereGeometry args={[16, 16, 10]} /><meshBasicMaterial color="#4d7768" side={THREE.BackSide} fog={false} /></mesh>
+      <mesh position-y={3}><sphereGeometry args={[18, 24, 16]} /><primitive object={open} attach="material" /></mesh>
       <mesh geometry={beam} material={light} renderOrder={5} />
       <points geometry={motes} material={dust} renderOrder={6} />
     </group>
@@ -199,53 +241,70 @@ function Room({ room, walls, onNote }) {
 }
 
 /**
- * The view from a room's window is the real street, drawn from where the window would be:
- * a second camera stands outside, matching every move you make in here.
+ * The view from a home's windows is the real street, drawn from where the window would be: a second camera
+ * stands outside, matching every move you make in here. All windows in one wall share a picture; only the
+ * nearest wall you can see is drawn each frame, and any other shows plain green water.
  */
 function Outlook({ room, door, outside, leaves, indoors }) {
   const { gl, scene, camera, size, viewport } = useThree()
-  const pane = useRef()
   const kit = useMemo(() => {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
     const eye = new THREE.PerspectiveCamera()
     eye.matrixAutoUpdate = false
     const spot = door.at.clone().addScaledVector(door.out, 0.55)
     spot.y += 1.9 // upstairs, looking down the street
-    const across = new THREE.Matrix4().makeRotationY(Math.atan2(-door.out.x, -door.out.z)).setPosition(spot)
-      .multiply(new THREE.Matrix4().makeTranslation(-room.pane.x, -room.pane.y, -room.pane.z)).multiply(room.frame.clone().invert())
-    const material = new THREE.ShaderMaterial({
-      uniforms: { ...shared, uView: { value: target.texture }, uSize: { value: new THREE.Vector2() } },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `${common} uniform sampler2D uView; uniform vec2 uSize; varying vec2 vUv;
-        void main() {
-          vec3 col = texture2D(uView, gl_FragCoord.xy / uSize).rgb * 1.3 + .015;
-          // most of the glass is gone; what is left has clouded over
-          vec2 p = vUv * vec2(1.44, 1.3);
-          float rim = min(min(vUv.x, 1. - vUv.x) * 1.44, min(vUv.y, 1. - vUv.y) * 1.3);
-          float shard = step(rim, noise3(vec3(p * 4.5, 3.)) * .34 - .04);
-          float cloud = noise3(vec3(p * 9., 8.));
-          col = mix(col, col * .55 + vec3(.13, .17, .1) * (.6 + cloud * .7), shard);
-          gl_FragColor = vec4(col, 1.);
-          #include <colorspace_fragment>
-        }`,
-    })
-    return { target, eye, spot, across, material, plane: new THREE.Plane(), clip: new THREE.Vector4(), q: new THREE.Vector4() }
+    const inverse = room.frame.clone().invert()
+    const walls = [false, true].map((street) => {
+      const panes = room.panes.filter((p) => p.street === street), s = street ? 1 : -1
+      if (!panes.length) return null
+      const { at } = panes[0]
+      const across = new THREE.Matrix4().makeRotationY(Math.atan2(s * door.out.x, s * door.out.z)).setPosition(spot)
+        .multiply(new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z)).multiply(inverse)
+      const material = new THREE.ShaderMaterial({
+        uniforms: { ...shared, uView: { value: target.texture }, uSize: { value: new THREE.Vector2() }, uLive: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+        fragmentShader: `${common} uniform sampler2D uView; uniform vec2 uSize; uniform float uLive; varying vec2 vUv;
+          void main() {
+            vec3 far = waterTone(vec3(0., vUv.y * .5 - .1, 1.)) * 1.15;
+            vec3 col = mix(far, texture2D(uView, gl_FragCoord.xy / uSize).rgb * 1.3 + .015, uLive);
+            // most of the glass is gone; what is left has clouded over
+            vec2 p = vUv * vec2(1.44, 1.3);
+            float rim = min(min(vUv.x, 1. - vUv.x) * 1.44, min(vUv.y, 1. - vUv.y) * 1.3);
+            float shard = step(rim, noise3(vec3(p * 4.5, 3.)) * .34 - .04);
+            float cloud = noise3(vec3(p * 9., 8.));
+            col = mix(col, col * .55 + vec3(.13, .17, .1) * (.6 + cloud * .7), shard);
+            gl_FragColor = vec4(col, 1.);
+            #include <colorspace_fragment>
+          }`,
+      })
+      return { panes, across, material, s }
+    }).filter(Boolean)
+    return { target, eye, spot, walls, plane: new THREE.Plane(), clip: new THREE.Vector4(), q: new THREE.Vector4() }
   }, [room, door])
-  useEffect(() => () => { kit.target.dispose(); kit.material.dispose() }, [kit])
+  useEffect(() => () => { kit.target.dispose(); kit.walls.forEach((w) => w.material.dispose()) }, [kit])
 
   useFrame(() => {
-    const { target, eye, across, plane, clip, q } = kit
-    eye.matrix.multiplyMatrices(across, camera.matrixWorld)
-    live.eye.setFromMatrixPosition(eye.matrix)
+    const { target, eye, walls, spot, plane, clip, q } = kit
+    // Which window matters most from here: one in this room, then the nearest in view.
+    let best = null, score = Infinity
+    const mine = room.areas ? roomAt(room.areas, place.at) : 0, seen = new THREE.Vector3(), ahead = camera.getWorldDirection(new THREE.Vector3())
+    for (const wall of walls) for (const pane of wall.panes) {
+      seen.copy(pane.at).applyMatrix4(room.frame).sub(camera.position)
+      const d = seen.length()
+      if (d > 1.5 && seen.dot(ahead) / d < 0.45) continue
+      const s = d + (room.panes.indexOf(pane) === mine ? 0 : 6)
+      if (s < score) { score = s; best = wall }
+    }
+    for (const wall of walls) wall.material.uniforms.uLive.value = wall === best ? 1 : 0
+    live.eye.setFromMatrixPosition(eye.matrix.multiplyMatrices((best ?? walls[0]).across, camera.matrixWorld))
+    if (!best) return
     const w = Math.round(size.width * viewport.dpr), h = Math.round(size.height * viewport.dpr)
-    kit.material.uniforms.uSize.value.set(w, h)
-    const seen = pane.current.getWorldPosition(new THREE.Vector3()).project(camera)
-    if (seen.z > 1 && camera.position.distanceTo(pane.current.position) > 1.5) return // it is behind us
+    best.material.uniforms.uSize.value.set(w, h)
     target.setSize(Math.round(w * 0.6), Math.round(h * 0.6))
     eye.projectionMatrix.copy(camera.projectionMatrix)
     eye.updateMatrixWorld(true)
     // Start drawing at the window itself, so the house's own walls don't block the view.
-    plane.setFromNormalAndCoplanarPoint(door.out, kit.spot).applyMatrix4(eye.matrixWorldInverse)
+    plane.setFromNormalAndCoplanarPoint(door.out, spot).applyMatrix4(eye.matrixWorldInverse)
     clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant)
     const e = eye.projectionMatrix.elements
     q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14])
@@ -260,13 +319,13 @@ function Outlook({ room, door, outside, leaves, indoors }) {
     outside.current.visible = leaves.visible = false
     indoors.current.visible = true
   }, 0.5)
-  const at = useMemo(() => room.pane.clone().applyMatrix4(room.frame), [room])
-  return (
-    <mesh ref={pane} position={at} material={kit.material} onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.point, 0.5) } }}
+  return kit.walls.flatMap(({ panes, material, s }) => panes.map(({ at }) => (
+    <mesh key={`${at.x}/${at.z}`} position={at.clone().applyMatrix4(room.frame)} rotation-y={s > 0 ? Math.PI : 0} material={material}
+      onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.point, 0.5) } }}
       onPointerOver={() => cursor('zoom-in')} onPointerOut={() => cursor('')}>
       <planeGeometry args={[1.44, 1.3]} />
     </mesh>
-  )
+  )))
 }
 
 export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
@@ -317,7 +376,7 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
         if (u === 1) {
           const next = { ...furnish(v.door), id: v.door.id, door }
           place.room = next
-          place.at.set(...next.start); place.goal.copy(place.at)
+          place.at.set(...next.start); place.goal.copy(place.at); place.path = []
           live.look.set(next.turn, 0); live.lookGoal.set(0, -0.08); live.swim.set(0, 0); live.swimGoal.set(0, 0)
           setRoom(next)
           live.visit = { door: v.door, phase: 'room', t: 0 }
@@ -326,11 +385,16 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
       if (live.visit.phase === 'room' || v.phase === 'closing') {
         const { at, goal, room: here } = place, yaw = live.look.x, down = (c) => (live.keys.has(c) ? 1 : 0)
         const ahead = down('KeyW') - down('KeyS'), across = down('KeyD') - down('KeyA'), pace = dt * 2.3 * (here.pace ?? 1), level = Math.cos(live.look.y)
+        const before = goal.clone()
+        if (ahead || across) { if (place.path.length) { goal.copy(at); before.copy(at) } place.path = [] }
         goal.x += (-Math.sin(yaw) * ahead * level + Math.cos(yaw) * across) * pace
         goal.y += Math.sin(live.look.y) * ahead * pace
         goal.z += (-Math.cos(yaw) * ahead * level - Math.sin(yaw) * across) * pace
-        hold(goal, here.bounds)
-        for (const axis of ['x', 'y', 'z']) at[axis] = damp(at[axis], goal[axis], ahead || across ? 9 : 3.2, dt)
+        if (here.areas && (ahead || across)) steer(goal, before, here)
+        else hold(goal, here.bounds)
+        const next = place.path[0] ?? goal
+        for (const axis of ['x', 'y', 'z']) at[axis] = damp(at[axis], next[axis], ahead || across ? 9 : place.path.length ? 4 : 3.2, dt)
+        if (place.path.length && at.distanceTo(next) < 0.3) place.path.shift()
         camera.position.copy(at)
         if (!calm.matches) camera.position.y += Math.sin(v.t * 0.9) * 0.025
         camera.position.applyMatrix4(here.frame)

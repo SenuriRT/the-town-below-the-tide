@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { corals } from './coralShapes.js'
+import { ground } from './world.js'
 
 // What a surface is made of. The town shader draws a pattern for each.
 export const PLASTER = 0, GLASS = 1, TILES = 2, STONE = 3, PLANKS = 4, STRIPES = 5, CLOTH = 6, CONE_TILES = 7, PLAIN = 8, SAND = 9, CORAL = 10
@@ -36,6 +37,7 @@ shapes.pyramid.computeVertexNormals()
 export class Kit {
   position = []; normal = []; color = []; at = []; kind = []; ruin = []
   decay = null // (height) => how far gone things are: 0 is whole, 1 is nothing left
+  mute = false // counts out the same random numbers but builds nothing
   stack = [new THREE.Matrix4()]
 
   group(x, y, z, turn, build, shear, tilt) {
@@ -48,6 +50,7 @@ export class Kit {
   }
 
   add(shape, color, kind, [x, y, z], [w, h, d], [rx, ry, rz] = [0, 0, 0], unit = kind === GLASS || kind === CLOTH) {
+    if (this.mute) return this
     // Small things don't need many sides.
     if (shape === 'ball' && Math.max(w, h, d) < 0.32) shape = 'blob'
     if (shape === 'tube' && w < 0.2) shape = 'stick'
@@ -68,6 +71,8 @@ export class Kit {
     }
     return this
   }
+  /** Height of the real seabed under a point, seen from the thing being built. */
+  floor(x, z) { const p = new THREE.Vector3(x, 0, z).applyMatrix4(this.stack.at(-1)); return ground(p.x, p.z) - p.y }
   box(color, kind, pos, size, rot) { return this.add('box', color, kind, pos, size, rot) }
 
   geometry() {

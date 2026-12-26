@@ -20,7 +20,9 @@ export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
       // Whatever the sea has already taken. Kept in step with ruinAt() below.
       float gone = 0.;
       if (vRuin > .001) {
-        gone = noise3(vWorld * .42 + 11.) * .72 + noise3(vWorld * 1.9) * .2 + noise3(vWorld * 6.) * .08 + vRuin;
+        // Above 5 a wall crumbles from the top down, so nothing is ever left hanging in the water.
+        if (vRuin > 5.) gone = noise3(vec3(vWorld.x * .37 + 3., 11.5, vWorld.z * .37)) * .6 + noise3(vec3(floor(vWorld.x * 3.2) * .71, 4.5, floor(vWorld.z * 3.2) * .71)) * .25 + vRuin - 10.;
+        else gone = noise3(vWorld * .42 + 11.) * .72 + noise3(vWorld * 1.9) * .2 + noise3(vWorld * 6.) * .08 + vRuin;
         if (gone > 1.) discard;
       }
       if (kind == 6. && noise3(vec3(vAt.x * 5., vAt.y * 2., floor(vWorld.z))) * .95 > vAt.y + .82) discard; // tatters
@@ -80,4 +82,4 @@ export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
 
 /** How far gone a point is; above 1 there is nothing there. */
 export const ruinAt = (x, y, z, ruin) =>
-  ruin <= 0.001 ? 0 : noiseAt(x * 0.42 + 11, y * 0.42 + 11, z * 0.42 + 11) * 0.72 + noiseAt(x * 1.9, y * 1.9, z * 1.9) * 0.2 + noiseAt(x * 6, y * 6, z * 6) * 0.08 + ruin
+  ruin <= 0.001 ? 0 : ruin > 5 ? noiseAt(x * 0.37 + 3, 11.5, z * 0.37) * 0.6 + noiseAt(Math.floor(x * 3.2) * 0.71, 4.5, Math.floor(z * 3.2) * 0.71) * 0.25 + ruin - 10 : noiseAt(x * 0.42 + 11, y * 0.42 + 11, z * 0.42 + 11) * 0.72 + noiseAt(x * 1.9, y * 1.9, z * 1.9) * 0.2 + noiseAt(x * 6, y * 6, z * 6) * 0.08 + ruin

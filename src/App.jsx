@@ -6,7 +6,8 @@ import { bridges, eyePath, ground, live, lookPath, wide } from './world.js'
 import { useControls } from './controls.js'
 import { finds } from './finds.js'
 import { Drawing } from './Drawing.jsx'
-import { Boat, Bubbles, Clouds, Reef, Seabed, Sky, SunShafts, Water, Weed } from './Sea.jsx'
+import { Boat, Boulders, Bubbles, Clouds, Seabed, Sky, SunShafts, Water } from './Sea.jsx'
+import { Meadow } from './Meadow.jsx'
 import { Coral } from './Coral.jsx'
 import { Cemetery } from './Cemetery.jsx'
 import { Finds, Town } from './Town.jsx'
@@ -92,7 +93,7 @@ export default function App() {
           <Diver splash={splash} lines={lines} />
           <group ref={outside}>
             <Sky /><Clouds /><Water /><Boat />
-            <Seabed /><Reef /><Weed /><Town /><Coral /><Cemetery /><SunShafts /><Bubbles />
+            <Seabed /><Boulders /><Meadow /><Town /><Coral /><Cemetery /><SunShafts /><Bubbles />
             {!room && <Finds found={found} onFind={onFind} />}
           </group>
           <Interiors outside={outside} veil={veil} room={room} setRoom={setRoom} setNear={setNear} onNote={setNote} />

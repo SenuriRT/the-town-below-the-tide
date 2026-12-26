@@ -23,7 +23,7 @@ function plan() {
     const { at, turn: a } = beside(z, side, up), k = kitAt(z, side)
     k.group(at.x, at.y, at.z, a + turn, () => make(k), shear, tilt)
   }
-  const r = random(77)
+  const r = random(77), footprints = []
   build.doors.length = 0
 
   for (const s of [-1, 1]) for (let row = 0; row < 3; row++) {
@@ -33,6 +33,7 @@ function plan() {
       const nearBridge = bridges.some((b) => Math.abs(z - b) < 3.2)
       if (!(row === 0 && nearBridge) && !(row === 0 && z < -93)) {
         const spec = { w, d, floors: 1 + Math.floor(r() * 2.2) + (row === 1 && r() < 0.5 ? 1 : 0), shop: row === 0 && z > -40 && r() < 0.5 }
+        footprints.push({ ...beside(z, side), w: d + 0.4, d: w + 0.4 })
         put(z, side, 0, -s * Math.PI / 2 + (r() - 0.5) * 0.24, (k) => build.house(k, r, spec), [(r() - 0.5) * 0.19, (r() - 0.5) * 0.14])
       }
       z -= w + 0.9 + r() * 1.3
@@ -52,12 +53,14 @@ function plan() {
 
   // The street itself: lamps, odds and ends, washing and lanterns overhead.
   for (let z = 44, i = 0; z > -90; z -= 11, i++) put(z, (i % 2 ? 1 : -1) * (3.5 + wide(z)), 0, i % 2 ? Math.PI : 0, (k) => build.lampPost(k), null, i % 3 === 1 ? [1.25, 0.5] : [(r() - 0.5) * 0.4, (r() - 0.5) * 0.4])
-  for (let z = 45; z > -90; z -= 3.7) for (const s of [-1, 1]) if (r() < 0.75 && clear(z, s * (3.95 + wide(z)), 1.9)) put(z, s * (3.95 + wide(z)), 0, s > 0 ? 0 : Math.PI, (k) => build.clutter(k, r), null, r() < 0.4 ? [r() * 1.4, r() - 0.5] : [(r() - 0.5) * 0.3, (r() - 0.5) * 0.3])
+  for (let z = 45; z > -90; z -= 3.7) for (const s of [-1, 1]) if (r() < 0.75 && clear(z, s * (3.95 + wide(z)), 1.9)) put(z, s * (3.95 + wide(z)), 0, s > 0 ? 0 : Math.PI, (k) => build.clutter(k, r), null, r() < 0.4 ? [r() * 0.3, (r() - 0.5) * 0.4] : [(r() - 0.5) * 0.3, (r() - 0.5) * 0.3])
   for (const [z, s] of [[25, 1], [20, -1], [16, 1], [10, -1], [6, 1]]) for (const nudge of [0, 1.5, -1.5, 3, -3]) if (clear(z + nudge, s * 3.75, 2.5)) { put(z + nudge, s * 3.75, 0, s > 0 ? Math.PI : 0, (k) => build.stall(k, r), null, [(r() - 0.5) * 0.3, s * (0.08 + r() * 0.3)]); break }
   for (let z = 27, i = 0; z > -90; z -= 6.5, i++) {
     if (bridges.some((b) => Math.abs(z - b) < 4)) continue
-    const half = 4.9 + wide(z), high = 6.6 + r() * 1.4
-    put(z, 0, 0, 0, (k) => (i % 3 === 1 ? build.washing : build.bunting)(k, r, [-half, high, r() * 2 - 1], i % 4 === 2 ? [-half * 0.72, 0.5, 3.4] : [half, high + r() - 0.5, r() * 2 - 1])) // a few have snapped
+    const half = 3.9 + wide(z), high = 6.7 + r() * 0.9
+    const posts = [-half, half].every((x) => clear(z, x, 1.6)) // each line hangs between two posts of its own
+    if (posts) for (const x of [-half, half]) put(z, x, 0, 0, (k) => k.add('taper', '#5f4a36', PLANKS, [0, 3.7, 0], [0.14, 8.4, 0.14]))
+    put(z, 0, 0, 0, (k) => { k.mute = !posts; (i % 3 === 1 ? build.washing : build.bunting)(k, r, [-half, high, (r() * 2 - 1) * 0], i % 4 === 2 ? [-half * 0.72, 0.5, 3.4] : [half, high + (r() - 0.5) * 0.6, (r() * 2 - 1) * 0]); k.mute = false }) // a few have snapped
   }
   for (let z = -27; z > -62; z -= 0.95) { // the long stairway
     if (r() < 0.45) continue // most of it is under the sand now
@@ -70,7 +73,7 @@ function plan() {
   put(38, -6, -0.85, 0.5, (k) => build.wreck(k), [0.2, 0.05])
   put(35, 6.7, 0, 0.1, (k) => build.tram(k, r))
   put(-12, 6.3, 0, 0, (k) => build.fountain(k))
-  put(-8.5, -7, 0, 0, (k) => build.oldTree(k, r))
+  put(-8.5, -7, 0, 0, (k) => build.coralGarden(k, random(9)))
   put(-19.2, -5, 0, 0, (k) => build.cafe(k, r))
   put(-81, -7.2, 0, 0, (k) => build.bellTower(k, r))
   put(-80, 7.4, 0, -0.5, (k) => build.windmill(k, r))
@@ -86,7 +89,7 @@ function plan() {
     return at
   })
   const steps = doorsteps
-  return { steps, blocks: [...kits.values()].map((k) => {
+  return { steps, footprints, blocks: [...kits.values()].map((k) => {
     // Centre each block on itself, so nearer blocks are drawn first and hide the rest.
     const geometry = k.geometry(), centre = geometry.boundingSphere.center.clone()
     geometry.translate(-centre.x, -centre.y, -centre.z)
