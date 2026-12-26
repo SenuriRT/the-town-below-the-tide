@@ -61,7 +61,9 @@ const pencilShader = `
     float dist = uNear * uFar / (uFar - c * (uFar - uNear));
     line *= exp(-dist * .013) * (.45 + press * .7);
     vec4 world = uToWorld * vec4(vec3(uv, c) * 2. - 1., 1.);
-    if (uEyeY > 0. && world.y / world.w < -.3) line = 0.;
+    // Nothing beyond the surface gets an outline, from either side.
+    float height = world.y / world.w;
+    if (uEyeY > 0. ? height < -.3 : height > .1) line = 0.;
 
     // Strokes change direction from patch to patch, the way a hand does.
     float hand = noise(px * .006 + 3.);

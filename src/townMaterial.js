@@ -1,0 +1,58 @@
+import { paint } from './paint.js'
+
+/** Draws plaster, tiles, stone, planks and cloth by hand, all long past their best. */
+export function townMaterial({ shade = '', uniforms = {}, head = '' } = {}) {
+  return paint({
+    vertexColors: true,
+    uniforms,
+    head: `varying float vKind; varying vec3 vAt;${head}`,
+    vertexHead: 'attribute float aKind; attribute vec3 aAt;',
+    deform: `
+      vKind = aKind; vAt = aAt;
+      if (aKind > 5.5 && aKind < 6.5) {
+        float loose = .5 - aAt.y;
+        pos.z += sin(uTime * 1.3 + (modelMatrix * vec4(position, 1.)).x * .8) * loose * .34;
+        pos.x += cos(uTime * 1.0 + pos.z * .9) * loose * .2;
+      }`,
+    tint: `
+      float kind = floor(vKind + .5);
+      float scuff = noise3(vWorld * vec3(1.1, .8, 1.1)) + (noise3(vWorld * 5.) - .5) * .22;
+      if (kind == 0.) {
+        base = mix(base, base * vec3(.9, .86, .84), step(.6, scuff));
+        // old bricks where the plaster has fallen away
+        vec2 b = vec2(vAt.x + vAt.z, vAt.y) * vec2(1.9, 4.2); b.x += .5 * mod(floor(b.y), 2.);
+        vec2 bf = fract(b);
+        vec3 brick = vec3(.62, .27, .19) * (.8 + .4 * hash3(vec3(floor(b), 2.)));
+        brick = mix(vec3(.72, .6, .5), brick, step(.1, bf.x) * step(.16, bf.y));
+        base = mix(base, brick, step(.70, scuff));
+      } else if (kind == 1.) {
+        float lit = step(.6, base.r);
+        float shine = step(.12, vAt.x + vAt.y * .8 + .1) * step(vAt.x + vAt.y * .8 + .1, .34);
+        base = mix(base, base * 1.5 + .05, shine * (1. - lit));
+        float bar = max(step(abs(vAt.x), .05), step(abs(vAt.y - .08), .035));
+        base = mix(base, vec3(.95, .9, .78), bar);
+      } else if (kind == 2. || kind == 7.) {
+        vec2 t = kind == 2. ? vec2(vAt.z * 2.4, vAt.x * 2.1) : vec2(atan(vAt.x, vAt.z) * 5., vAt.y * 2.6);
+        t.x += .5 * mod(floor(t.y), 2.);
+        base *= .86 + .28 * hash3(vec3(floor(t), 5.));
+        base = mix(base, vec3(.05, .055, .05), step(.93, hash3(vec3(floor(t), 9.)))); // lost tiles
+        base *= 1. - .42 * step(.86, fract(t.y)) - .26 * step(.88, fract(t.x)) * step(fract(t.y), .86);
+      } else if (kind == 3.) {
+        vec2 t = vec2(vAt.x + vAt.z, vAt.y) * vec2(.95, 1.7); t.x += .5 * mod(floor(t.y), 2.);
+        base *= .84 + .3 * hash3(vec3(floor(t), 8.));
+        base *= 1. - .3 * max(step(.93, fract(t.x)), step(.88, fract(t.y)));
+      } else if (kind == 4.) {
+        float t = (vAt.x + vAt.z) * 3.6;
+        base *= .84 + .3 * hash3(vec3(floor(t), 1., 3.));
+        base *= 1. - .4 * step(.9, fract(t));
+      } else if (kind == 5.) {
+        base = mix(base, vec3(1., .94, .82), step(.5, fract((vAt.x + vAt.z) * 1.15)));
+      }
+      if (kind != 1. && kind != 6.) { // the sea has started a garden
+        float grow = noise3(vWorld * .55 + 7.) + (noise3(vWorld * 3.1) - .5) * .35;
+        base = mix(base, vec3(.13, .21, .10), step(.86 - max(vNormalW.y, 0.) * .3, grow));
+        base = mix(base, vec3(.27, .30, .11), step(1.0 - max(vNormalW.y, 0.) * .3, grow));
+      }`,
+    shade,
+  })
+}

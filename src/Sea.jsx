@@ -3,14 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { common, paint, shared } from './paint.js'
-import { ground, streetX } from './world.js'
-
-const random = (seed) => () => {
-  seed = (seed + 0x6d2b79f5) | 0
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-}
+import { ground, random, streetGLSL, streetX, wide } from './world.js'
 
 export function Sky() {
   const ref = useRef()
@@ -53,6 +46,7 @@ export function Clouds() {
     }
     const material = paint({
       color: '#fffdf6',
+      aged: false,
       deform: `
         vec3 seat = (instanceMatrix * vec4(0., 0., 0., 1.)).xyz;
         pos += normal * (noise3(position * 2.6 + seat * .3 + uTime * .03) - .5) * .3;`,
@@ -63,7 +57,7 @@ export function Clouds() {
         col = mix(low, mix(vec3(.58, .79, .90), vec3(.70, .82, .95), high), step(.0, sun));
         col = mix(col, vec3(1., .97, .90), step(.36 - high * .12, sun));`,
     })
-    const m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 4), material, puffs.length)
+    const m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), material, puffs.length)
     const o = new THREE.Object3D()
     puffs.forEach(([x, y, z, s], i) => {
       o.position.set(x, y, z)
@@ -85,12 +79,12 @@ const waves = `
   float swell(vec2 p) {
     float t = uTime;
     return (sin(p.x * .22 + t * .9) * .26 + sin(p.y * .35 - t * .7 + p.x * .12) * .32
-      + sin((p.x * .7 + p.y) * .6 + t * 1.2) * .13) * exp(-length(p) * .009);
+      + sin((p.x * .7 + p.y) * .6 + t * 1.2) * .13) * (.35 + .65 * exp(-length(p) * .009)) * exp(-max(length(p) - 120., 0.) * .02);
   }`
 // The same swell, so that floating things can ride it.
 export const swellAt = (x, z, t) =>
   (Math.sin(x * 0.22 + t * 0.9) * 0.26 + Math.sin(z * 0.35 - t * 0.7 + x * 0.12) * 0.32 +
-    Math.sin((x * 0.7 + z) * 0.6 + t * 1.2) * 0.13) * Math.exp(-Math.hypot(x, z) * 0.009)
+    Math.sin((x * 0.7 + z) * 0.6 + t * 1.2) * 0.13) * (0.35 + 0.65 * Math.exp(-Math.hypot(x, z) * 0.009))
 
 export function Water() {
   const ref = useRef()
@@ -142,8 +136,8 @@ export function Water() {
             vec2 p = vWorld.xz;
             float shape = noise3(vec3(p * vec2(.16, .3), uTime * .2)) + (noise3(vec3(p * .8, uTime * .3)) - .5) * .25;
             col = mix(uShallow * .62, uShallow * .86, step(.42, shape));
-            col = mix(col, vec3(.72, .98, .84), step(.62, shape));
-            col = mix(col, vec3(.97, 1., .92), strokes(p * .3) * smoothstep(.1, .5, dir.y));
+            col = mix(col, uShallow * 1.12, step(.62, shape));
+            col = mix(col, vec3(.66, .78, .60), strokes(p * .3) * smoothstep(.1, .5, dir.y) * .7);
             col = mix(waterTone(dir), col, exp(-pow(d * .017, 1.5)));
             alpha = 1.;
           }
@@ -160,8 +154,8 @@ export function Water() {
 
 export function Seabed() {
   const [geometry, material] = useMemo(() => {
-    const g = new THREE.PlaneGeometry(240, 170, 200, 150).rotateX(-Math.PI / 2)
-    g.translate(0, 0, -5)
+    const g = new THREE.PlaneGeometry(230, 280, 200, 250).rotateX(-Math.PI / 2)
+    g.translate(0, 0, -30)
     const p = g.attributes.position
     for (let i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i)))
     g.computeVertexNormals()
@@ -169,7 +163,7 @@ export function Seabed() {
       uniforms: Object.fromEntries(Object.entries({
         uSand: '#f3dca0', uSandDark: '#dcb77c', uMoss: '#5fae6e', uMossDark: '#2f8a6c', uStone: '#e9dcc6', uGap: '#a98f86',
       }).map(([k, hex]) => [k, { value: new THREE.Color(hex) }])),
-      head: 'uniform vec3 uSand, uSandDark, uMoss, uMossDark, uStone, uGap;',
+      head: `uniform vec3 uSand, uSandDark, uMoss, uMossDark, uStone, uGap;${streetGLSL}`,
       tint: `
         vec2 q = vWorld.xz;
         float rough = (noise3(vec3(q * 1.7, 2.)) - .5) * .22;
@@ -177,8 +171,8 @@ export function Seabed() {
         float green = noise3(vec3(q * .11, 9.)) + rough;
         base = mix(base, uMoss, step(.5, green));
         base = mix(base, uMossDark, step(.6, green) * step(.45, noise3(vec3(q * 1.1, 6.))));
-        float side = abs(q.x - sin(q.y * .12) * 3.) + rough * 5.;
-        float road = step(side, 3.1) * step(-36., q.y) * step(q.y, 17.);
+        float side = abs(q.x - streetX(q.y)) + rough * 4.;
+        float road = step(side, 4.1 + wide(q.y)) * step(-96., q.y) * step(q.y, 57.);
         vec3 stone = uStone * (.86 + .2 * noise3(vec3(floor(q * .9), 1.)));
         base = mix(base, mix(uGap, stone, smoothstep(.08, .14, cells(q * .95, 0.))), road);`,
     })]
@@ -201,17 +195,17 @@ export function Reef() {
         grow(end, next, length * 0.86, width * 0.76, depth - 1)
       }
     }
-    grow(new THREE.Vector3(), new THREE.Vector3(0, 1, 0), 0.4, 0.13, 4)
+    grow(new THREE.Vector3(), new THREE.Vector3(0, 1, 0), 0.5, 0.14, 3)
     const coral = mergeGeometries(branches.map((g) => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute('uv'); return n }))
     const rock = new THREE.IcosahedronGeometry(1, 3)
     const bumpy = 'pos += normal * (noise3(position * 1.7 + (instanceMatrix * vec4(0., 0., 0., 1.)).xyz) - .5) * .7;'
     const mossy = 'base = mix(base, vec3(.13, .42, .22), step(.62, N.y + (noise3(vWorld * 2.4) - .5) * .7));'
     const kinds = [
-      { geo: rock, mat: paint({ deform: bumpy, tint: mossy }), hues: ['#8f8fa8', '#a79a9c', '#7f93a6'], n: 130, size: [0.7, 3.1], squash: 0.75 },
-      { geo: coral, mat: paint(), hues: ['#f0746a', '#f6a35c', '#e86a92', '#f5cf6a'], n: 120, size: [0.7, 1.9], squash: 1 },
-      { geo: new THREE.SphereGeometry(1, 18, 12), mat: paint({ tint: 'base *= 1. - .22 * step(.6, noise3(vLocal * 7.));' }), hues: ['#f2b6a0', '#c79ad6', '#f4d684', '#ef8f86'], n: 110, size: [0.25, 0.75], squash: 0.8 },
+      { geo: rock, mat: paint({ deform: bumpy, tint: mossy }), hues: ['#8f8fa8', '#a79a9c', '#7f93a6'], n: 210, size: [0.7, 3.1], squash: 0.75 },
+      { geo: coral, mat: paint(), hues: ['#f0746a', '#f6a35c', '#e86a92', '#f5cf6a'], n: 170, size: [0.7, 1.9], squash: 1 },
+      { geo: new THREE.SphereGeometry(1, 18, 12), mat: paint({ tint: 'base *= 1. - .22 * step(.6, noise3(vLocal * 7.));' }), hues: ['#f2b6a0', '#c79ad6', '#f4d684', '#ef8f86'], n: 190, size: [0.25, 0.75], squash: 0.8 },
     ]
-    const groups = Array.from({ length: 46 }, () => [(r() - 0.5) * 96, 37 - r() * 74])
+    const groups = Array.from({ length: 95 }, () => [(r() - 0.5) * 110, 92 - r() * 210])
     const o = new THREE.Object3D()
     return kinds.map(({ geo, mat, hues, n, size, squash }) => {
       const m = new THREE.InstancedMesh(geo, mat, n)
@@ -219,9 +213,12 @@ export function Reef() {
         const [gx, gz] = groups[Math.floor(r() * groups.length)]
         const z = gz + (r() - 0.5) * 6
         let x = gx + (r() - 0.5) * 7
-        const s = size[0] + (size[1] - size[0]) * r() * r()
-        const gap = x - streetX(z)
-        if (Math.abs(gap) < 4 + s) x = streetX(z) + Math.sign(gap || 1) * (4.2 + s)
+        let s = size[0] + (size[1] - size[0]) * r() * r()
+        const gap = x - streetX(z), edge = 3.7 + wide(z)
+        if (z < 54 && Math.abs(gap) < edge + 28) { // in town, only small things at the foot of the walls
+          s = Math.min(s, 0.55)
+          x = streetX(z) + Math.sign(gap || 1) * (edge + r() * 0.8)
+        } else if (Math.abs(gap) < 4 + s) x = streetX(z) + Math.sign(gap || 1) * (4.2 + s)
         o.position.set(x, ground(x, z) + s * 0.1, z)
         o.rotation.set(0, r() * 6.3, 0)
         o.scale.set(s, s * squash, s)
@@ -233,13 +230,15 @@ export function Reef() {
       return m
     })
   }, [])
-  return meshes.map((m, i) => <primitive key={i} object={m} />)
+  const ref = useRef()
+  useFrame(({ camera }) => { ref.current.visible = camera.position.y < 0.5 })
+  return <group ref={ref}>{meshes.map((m, i) => <primitive key={i} object={m} />)}</group>
 }
 
 export function Weed() {
   const mesh = useMemo(() => {
     const r = random(5)
-    const count = 2600
+    const count = 3400
     const blade = new THREE.PlaneGeometry(0.5, 1, 1, 7).translate(0, 0.5, 0)
     const p = blade.attributes.position
     for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) * (1 - Math.pow(p.getY(i), 2) * 0.9))
@@ -257,18 +256,22 @@ export function Weed() {
     const o = new THREE.Object3D()
     const greens = ['#4f9a6a', '#7fb858', '#3c8579', '#b5bf5a', '#c9705f'].map((h) => new THREE.Color(h))
     for (let i = 0; i < count;) {
-      const cx = (r() - 0.5) * 110, cz = 36 - r() * 78
+      const cx = (r() - 0.5) * 110, cz = 92 - r() * 205
       const tint = greens[Math.floor(r() * greens.length)]
       const clump = 8 + Math.floor(r() * 22)
       const height = 0.6 + r() * r() * 1.9
       for (let k = 0; k < clump && i < count; k++, i++) {
         const z = cz + (r() - 0.5) * 2.4
         let x = cx + (r() - 0.5) * 2.4
-        const gap = x - streetX(z)
-        if (Math.abs(gap) < 3.4) x += Math.sign(gap || 1) * 4 // keep the street clear
+        const gap = x - streetX(z), edge = 3.9 + wide(z)
+        let tall = height
+        if (z < 54 && Math.abs(gap) < edge + 27) { // in town it only grows along the walls
+          x = streetX(z) + Math.sign(gap || 1) * (edge + r() * 1.1)
+          tall = 0.25 + r() * 0.35
+        } else if (Math.abs(gap) < 3.8) x += Math.sign(gap || 1) * 4
         o.position.set(x, ground(x, z) - 0.1, z)
         o.rotation.y = r() * Math.PI
-        o.scale.set(0.6 + r() * 0.7, Math.min((1 + r() * 2.6) * height, -ground(x, z) - 1.2), 1)
+        o.scale.set(0.6 + r() * 0.7, Math.max(0.01, Math.min((1 + r() * 2.6) * tall, -ground(x, z) - 1.2)), 1)
         o.updateMatrix()
         m.setMatrixAt(i, o.matrix)
         m.setColorAt(i, tint)
@@ -277,6 +280,7 @@ export function Weed() {
     m.frustumCulled = false
     return m
   }, [])
+  useFrame(({ camera }) => { mesh.visible = camera.position.y < 0.5 })
   return <primitive object={mesh} />
 }
 
@@ -285,7 +289,7 @@ export function SunShafts() {
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     uniforms: shared,
     vertexShader: `varying vec2 vUv; varying vec3 vWorld; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `${common}
+    fragmentShader: `${common}${streetGLSL}
       varying vec2 vUv; varying vec3 vWorld;
       void main() {
         if (cameraPosition.y > 0.) discard;
@@ -293,26 +297,25 @@ export function SunShafts() {
         float edge = smoothstep(0., .25, vUv.x) * smoothstep(1., .75, vUv.x);
         float fall = pow(vUv.y, 1.6) * smoothstep(1., .8, vUv.y);
         float close = smoothstep(4., 16., distance(vWorld, cameraPosition));
-        float hill = -30. + smoothstep(14., -34., vWorld.z) * 24.;
-        float landing = smoothstep(1., 9., vWorld.y - hill);
-        gl_FragColor = vec4(vec3(.72, 1., .84), beams * edge * fall * close * landing * .32);
+        float landing = smoothstep(1., 9., vWorld.y - streetY(vWorld.z));
+        gl_FragColor = vec4(vec3(.72, .80, .52), beams * edge * fall * close * landing * .22);
         #include <colorspace_fragment>
       }`,
   }), [])
-  const shafts = [[-16, 20], [9, 14], [-3, 4], [20, -2], [-22, -6], [5, -16], [-9, -24]]
+  const shafts = Array.from({ length: 13 }, (_, i) => [streetX(74 - i * 13) + ((i * 37) % 23) - 11, 74 - i * 13])
   return shafts.map(([x, z], i) => (
-    <mesh key={i} position={[x, -14, z]} rotation={[0, 0, -0.32]} material={material} renderOrder={5}>
-      <planeGeometry args={[17, 32]} />
+    <mesh key={i} position={[x, -15.5, z]} rotation={[0, 0, -0.32]} material={material} renderOrder={5}>
+      <planeGeometry args={[15, 34]} />
     </mesh>
   ))
 }
 
 export function Bubbles() {
   const [geometry, material] = useMemo(() => {
-    const r = random(3), n = 420
+    const r = random(3), n = 1100
     const seat = new Float32Array(n * 3), seed = new Float32Array(n)
     for (let i = 0; i < n; i++) {
-      seat.set([(r() - 0.5) * 60, r() * 34, 44 - r() * 80], i * 3)
+      seat.set([(r() - 0.5) * 50, r() * 34, 92 - r() * 195], i * 3)
       seed[i] = r()
     }
     const g = new THREE.BufferGeometry()
@@ -356,18 +359,18 @@ export function Boat() {
       p.setY(i, p.getY(i) * 0.75 + z * z * 0.32) // bow and stern curve upwards
     }
     g.computeVertexNormals()
-    const painted = paint({ color: '#e8604c' })
+    const painted = paint({ color: '#e8604c', aged: false })
     painted.side = THREE.DoubleSide
-    const sail = paint({ color: '#fff3d6' })
+    const sail = paint({ color: '#fff3d6', aged: false })
     sail.side = THREE.DoubleSide
-    return [g, painted, paint({ color: '#b98350' }), sail]
+    return [g, painted, paint({ color: '#b98350', aged: false }), sail]
   }, [])
   useFrame(({ size }) => {
     const t = shared.uTime.value
     const x = size.width < size.height * 0.8 ? 1.6 : 4.6 // keep it in view on phones
-    const h = swellAt(x, 23, t)
-    ref.current.position.set(x, 0.45 + h, 23)
-    ref.current.rotation.set((swellAt(x, 24, t) - h) * -0.5, 0.9, (swellAt(x + 1, 23, t) - h) * 0.6 + Math.sin(t * 0.9) * 0.04)
+    const h = swellAt(x, 75, t)
+    ref.current.position.set(x, 0.45 + h, 75)
+    ref.current.rotation.set((swellAt(x, 76, t) - h) * -0.5, 0.9, (swellAt(x + 1, 75, t) - h) * 0.6 + Math.sin(t * 0.9) * 0.04)
   })
   return (
     <group ref={ref}>

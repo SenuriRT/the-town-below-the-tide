@@ -3,15 +3,42 @@ html { background: #3f9fc4; scrollbar-width: none; }
 html::-webkit-scrollbar { display: none; }
 body { font-family: 'Klee One', cursive; color: #fffdf4; }
 .stage { position: fixed; inset: 0; }
+
+.stage { cursor: grab; }
+.stage.dragging { cursor: grabbing; user-select: none; }
 .stage canvas { touch-action: pan-y !important; }
-.depth { height: 900vh; }
+.depth { height: 2800vh; }
 .splash {
   position: fixed; inset: 0; opacity: 0; pointer-events: none;
   background: linear-gradient(#f4fffb, #a9ece0 55%, #58bccb);
 }
-.lines { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 0 3px rgb(18 72 128 / 0.75), 0 1px 16px rgb(18 72 128 / 0.85); }
+.lines { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 0 2px #12406f, 0 0 5px rgb(18 64 111 / 0.9), 0 1px 18px rgb(18 64 111 / 0.9); }
 .lines > * { position: absolute; left: clamp(1.5rem, 6vw, 6rem); bottom: clamp(2.5rem, 9vh, 6rem); }
 h1 { font-weight: 600; font-size: clamp(2.5rem, 6.4vw, 5.75rem); line-height: 1.04; max-width: 9em; text-wrap: balance; }
-.lines p { font-size: clamp(1.3rem, 2.1vw, 1.9rem); max-width: 24em; }
+.lines p { font-weight: 600; font-size: clamp(1.35rem, 2.3vw, 2.1rem); max-width: 24em; }
 header p { margin-top: 0.9rem; font-weight: 600; }
 @media (max-aspect-ratio: 4/5) { .lines > header { bottom: auto; top: 11vh; } }
+.note {
+  position: fixed; left: 50%; bottom: clamp(2rem, 8vh, 5rem); translate: -50% 0; width: max-content; max-width: min(30rem, calc(100vw - 2.5rem));
+  padding: 1rem 1.5rem 1.1rem; border: 0; cursor: pointer;
+  font: 600 1.2rem/1.45 'Klee One', cursive; color: #3a3550; background: #fff8e6;
+  border-radius: 1.4rem 1.1rem 1.6rem 1rem / 1.1rem 1.5rem 1rem 1.4rem; box-shadow: 0 3px 0 #d9bf8c, 0 10px 30px rgb(18 72 128 / 0.35);
+  animation: float-up 0.45s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.note:focus-visible { outline: 3px solid #e2553c; outline-offset: 3px; }
+@keyframes float-up { from { opacity: 0; transform: translateY(1.2rem) rotate(-1deg); } }
+.tally { position: fixed; top: 1.4rem; right: 1.6rem; font-weight: 600; font-size: 1.15rem; pointer-events: none; text-shadow: 0 0 3px rgb(18 72 128 / 0.8), 0 1px 12px rgb(18 72 128 / 0.85); }
+.veil { position: fixed; inset: 0; background: #101a19; opacity: 0; pointer-events: none; }
+html.visiting { overflow: hidden; }
+html.visiting .stage canvas { touch-action: none !important; }
+.lines { transition: opacity 0.4s; }
+.lines.away { opacity: 0; }
+.doors { position: fixed; right: 1.6rem; top: 4rem; display: flex; align-items: center; gap: 1.1rem; font-weight: 600; font-size: 1.1rem; text-shadow: 0 0 3px #0c2422, 0 1px 12px #0c2422; pointer-events: none; }
+.paper {
+  pointer-events: auto; cursor: pointer; padding: 0.7rem 1.35rem 0.8rem; border: 0; font: 600 1.15rem/1.2 'Klee One', cursive; color: #3a3a34; background: #f2e8cc;
+  border-radius: 1.2rem 0.9rem 1.3rem 0.8rem / 0.9rem 1.2rem 0.8rem 1.2rem; box-shadow: 0 3px 0 #a8976a, 0 8px 24px rgb(12 36 34 / 0.4); transition: translate 0.2s;
+}
+.paper:hover { translate: 0 -2px; }
+.paper:focus-visible { outline: 3px solid #e9b64f; outline-offset: 3px; }
+@media (hover: none) { .mouse { display: none; } }
+@media (prefers-reduced-motion: reduce) { .note { animation: none; } }
