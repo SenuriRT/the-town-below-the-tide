@@ -1,0 +1,121 @@
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import { bodies } from './creatureShapes.js'
+import { paint } from './paint.js'
+import { createShoals } from './shoals.js'
+import { live } from './world.js'
+
+// The animals, painted with the same brush as the town. shoals.js decides what they do.
+const STEP = 1 / 24 // they move on every other frame of film
+
+// aSwim: where in its stroke it is, how hard it is swimming, how far tucked away it is.
+const swims = `
+  vTuck = aSwim.z; vLimb = aLimb;
+  float bend = smoothstep(.38, -.5, position.z);
+  pos.x += sin(aSwim.x + position.z * 5.) * bend * .15 * aSwim.y;
+  if (aLimb > .5) pos.y += sin(aSwim.x * .6) * .05 * (abs(position.x) - .05) * 6.;`
+const eye = (z, y, size) => `
+  if (vLimb < .5) {
+    float look = length(vLocal.zy - vec2(${z}, ${y}));
+    base = mix(base, vec3(.80, .77, .62), step(look, ${size}) * step(.012, abs(vLocal.x)));
+    base = mix(base, vec3(.035, .04, .045), step(length(vLocal.zy - vec2(${z} + .006, ${y})), ${size} * .62) * step(.012, abs(vLocal.x)));
+  }`
+const pale = (from, to) => `base = mix(base, vec3(.70, .68, .56), smoothstep(${from}, ${to}, vLocal.y) * .75);` // light underneath, like real fish
+const looks = {
+  minnow: { hues: ['#d9dcc4', '#c9d0bd', '#dccfa0'], tint: `base = mix(base, vec3(.24, .32, .31), step(.05, vLocal.y)); ${eye('.36', '.015', '.045')}` },
+  damsel: { hues: ['#c07b45', '#b9604a', '#b59c48', '#6f8f9a'], tint: `base = mix(base, base * .42, step(.27, -vLocal.z)); ${pale('.02', '-.2')} ${eye('.33', '.05', '.048')}` },
+  butterfly: { hues: ['#c9b35c', '#cfc49b', '#b98f5b'], tint: `float bar = step(abs(vLocal.z - .30 + vLocal.y * .12), .035) + step(abs(vLocal.z + .02 - vLocal.y * .25), .05) + step(abs(vLocal.z + .24), .035); base = mix(base, vec3(.16, .15, .13), min(bar, 1.) * .85); ${eye('.31', '.06', '.05')}` },
+  puffer: { hues: ['#b99f62', '#a99668'], swell: true, tint: `vec3 spot = floor(vLocal * 13.); base = mix(base, base * .45, step(.52, hash3(spot)) * step(length(fract(vLocal * 13.) - .5), .42) * step(-.04, vLocal.y)); ${pale('0.', '-.12')} ${eye('.32', '.08', '.06')}` },
+  mackerel: { hues: ['#6d8a8b', '#78918b'], tint: `float wave = step(.45, sin(vLocal.z * 46. + sin(vLocal.y * 40.) * 1.4)); base = mix(base, base * .45, wave * step(.015, vLocal.y)); ${pale('.02', '-.05')} ${eye('.38', '.02', '.03')}` },
+  bream: { hues: ['#a8806c', '#97907a', '#8d8f72'], tint: `base *= .84 + .3 * step(.5, noise3(vec3(vLocal.z * 26., vLocal.y * 30., 2.))); ${pale('.02', '-.16')} ${eye('.35', '.05', '.036')}` },
+  grouper: { hues: ['#776a4c', '#66674f'], tint: `base = mix(base, base * .5, step(.56, noise3(vLocal * 11. + 4.))); base = mix(base, base * 1.4, step(.66, noise3(vLocal * 19.))); ${pale('-.04', '-.17')} ${eye('.36', '.07', '.026')}` },
+  ray: {
+    hues: ['#8d7c58', '#7f7657'], tint: `base = mix(base, vec3(.60, .56, .42), step(.6, noise3(vLocal * 17. + 2.)) * .6); base = mix(base, vec3(.42, .34, .21), vTuck * .75); if (vLimb > 1.5) base = vec3(.05, .05, .045);`,
+    move: 'vTuck = aSwim.z; vLimb = aLimb; if (aLimb < .5) pos.y += sin(aSwim.x - abs(position.x) * 4.5 + position.z * 2.) * abs(position.x) * .5 * aSwim.y * (1. - aSwim.z); else if (aLimb < 1.5) pos.x += sin(aSwim.x * .5 + position.z * 5.) * (-position.z - .2) * .2; pos.y *= 1. - aSwim.z * .45;',
+  },
+  turtle: {
+    hues: ['#6b7a49', '#7a7547', '#5d7559'],
+    tint: `
+      if (vLimb < .5) { // plates on the shell
+        vec2 q = vLocal.xz * vec2(7., 6.2); q.x += .5 * mod(floor(q.y), 2.);
+        vec2 f = abs(fract(q) - .5); float seam = step(.41, max(f.x, f.y));
+        base = mix(base * (.8 + .45 * hash3(vec3(floor(q), 3.))), base * .36, seam);
+      } else if (vLimb > 4.5) base = mix(vec3(.55, .50, .32), base, .35);
+      else if (vLimb > 3.5) base = vec3(.03, .035, .03);
+      else base = mix(vec3(.50, .50, .33), base * .55, step(.42, noise3(vLocal * 24.)));`,
+    move: `
+      vTuck = aSwim.z; vLimb = aLimb;
+      float stroke = sin(aSwim.x), side = sign(position.x), reach = abs(position.x) - .27, in2 = aSwim.z;
+      if (aLimb > .5 && aLimb < 1.5) { pos.y += (stroke * .62 + .08) * max(reach, 0.) * aSwim.y; pos.z += cos(aSwim.x) * max(reach, 0.) * .4 * aSwim.y; pos = mix(pos, vec3(side * .2, 0., .1), in2); }
+      else if (aLimb > 1.5 && aLimb < 2.5) { pos.z += sin(aSwim.x + 1.5) * max(reach, 0.) * .5 * aSwim.y; pos = mix(pos, vec3(side * .2, 0., -.2), in2); }
+      else if (aLimb > 2.5 && aLimb < 4.5) { pos.y += sin(aSwim.x * .5) * .015; pos.z -= .19 * in2; pos.xy *= 1. - .3 * in2; }`,
+  },
+  jelly: {
+    hues: ['#cfa99a', '#b9a5bd', '#c9c3a0'], still: true,
+    tint: 'if (vLimb < .5) { base = mix(base, base * .62, step(.72, sin(atan(vLocal.z, vLocal.x) * 7.)) * step(vLocal.y, .33)); base = mix(base, vec3(.62, .34, .32), step(length(vec2(abs(vLocal.x) - .11, abs(vLocal.z) - .11)), .07) * step(.2, vLocal.y)); } else base *= vLimb > 1.5 ? 1.05 : .72;',
+    move: `
+      vTuck = aSwim.z; vLimb = aLimb;
+      float beat = pow(.5 + .5 * sin(aSwim.x), 2.) * min(aSwim.y, 1.);
+      if (aLimb < .5) { float rim = 1. - smoothstep(0., .42, position.y); pos.xz *= 1. - .36 * beat * rim; pos.y += (.08 * beat) * (1. - rim) - .05 * beat * rim; }
+      else { float hang = max(0., -position.y); pos.xz *= 1. - .3 * beat; pos.x += sin(aSwim.x * .5 + hang * 4.) * hang * .13; pos.z += cos(aSwim.x * .42 + hang * 3.4) * hang * .11; pos.y *= 1. + .16 * beat; }`,
+    // The water shows through them.
+    shade: 'vec3 through = normalize(vWorld - cameraPosition); col = mix(col, waterTone(through) * 1.25, vLimb < .5 ? .34 : .5); col += base * .16 * pow(1. - abs(dot(N, through)), 2.);',
+  },
+}
+
+export function Creatures() {
+  const world = useMemo(() => {
+    const { shoals, step } = createShoals(), hue = new THREE.Color()
+    const casts = Object.entries(looks).map(([name, { hues, tint, move, shade = 'col = mix(col, base * vec3(1.06, 1.02, .84), .5);', swell }]) => {
+      const geometry = bodies[name](), mine = shoals.filter((s) => s.name === name), n = mine.reduce((t, s) => t + s.fish.length, 0)
+      const swim = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage)
+      geometry.setAttribute('aSwim', swim)
+      const material = paint({
+        aged: false, vertexHead: 'attribute float aLimb; attribute vec3 aSwim;', head: 'varying float vTuck, vLimb;', tint, shade,
+        deform: (move ?? swims) + (swell ? 'if (aLimb < .5 && position.z > -.33) { float ball = sqrt(max(.0009, .15 - (position.z - .06) * (position.z - .06))); pos.xy = mix(pos.xy, normalize(position.xy + vec2(1e-5)) * ball, aSwim.z); }' : ''),
+      })
+      material.side = THREE.DoubleSide
+      const mesh = new THREE.InstancedMesh(geometry, material, n)
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+      mesh.setColorAt(0, hue) // makes room for the colours
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage)
+      mesh.frustumCulled = false
+      for (const s of mine) { // a shoal is all one colour, give or take
+        const own = hues[s.seed % hues.length]
+        for (const f of s.fish) { hue.set(own).multiplyScalar(0.88 + (f.hue % 100) / 100 * 0.24); f.rgb = [hue.r, hue.g, hue.b] }
+      }
+      return { mesh, swim, mine, still: looks[name].still }
+    })
+    return { casts, step }
+  }, [])
+  const owed = useRef(STEP)
+  useFrame((_, delta) => {
+    const under = live.eye.y < 0.5
+    for (const { mesh } of world.casts) mesh.visible = under && mesh.count > 0
+    if (!under) return
+    owed.current += Math.min(delta, 0.12)
+    if (owed.current < STEP) return
+    // Looking out of a window, you are hidden: they carry on as if nobody were there.
+    const phase = live.visit?.phase, watched = !(phase === 'room' || phase === 'closing') || live.visit.door.kind === 'tram' || live.visit.door.kind === 'cemetery'
+    while (owed.current >= STEP) { owed.current -= STEP; world.step(STEP, live.eye, watched) }
+    for (const { mesh, swim, mine, still } of world.casts) {
+      const m = mesh.instanceMatrix.array, c = mesh.instanceColor.array, w = swim.array
+      let i = 0
+      for (const s of mine) if (s.near) for (const f of s.fish) {
+        pose.rotation.set(still ? f.pitch * -0.35 : f.pitch, still ? f.hue : f.yaw, 0, 'YXZ')
+        // Small ones are drawn a touch larger far off, or the brush would paint them away.
+        const away = Math.hypot(f.x - live.eye.x, f.y - live.eye.y, f.z - live.eye.z), grow = f.size < 0.6 ? 1 + 0.7 * Math.min(1, Math.max(0, away - 3) / 9) : 1
+        pose.position.set(f.x, f.y, f.z); pose.scale.setScalar(f.size * grow); pose.updateMatrix()
+        pose.matrix.toArray(m, i * 16)
+        c.set(f.rgb, i * 3)
+        w[i * 3] = f.phase; w[i * 3 + 1] = f.beat; w[i * 3 + 2] = f.tuck
+        i++
+      }
+      mesh.count = i
+      for (const a of [mesh.instanceMatrix, mesh.instanceColor, swim]) { a.clearUpdateRanges(); a.addUpdateRange(0, i * a.itemSize); a.needsUpdate = true }
+    }
+  })
+  return <group>{world.casts.map(({ mesh }, i) => <primitive key={i} object={mesh} />)}</group>
+}
+const pose = new THREE.Object3D()

@@ -9,6 +9,7 @@ import { Drawing } from './Drawing.jsx'
 import { Boat, Boulders, Bubbles, Clouds, Seabed, Sky, SunShafts, Water } from './Sea.jsx'
 import { Meadow } from './Meadow.jsx'
 import { Coral } from './Coral.jsx'
+import { Creatures } from './Creatures.jsx'
 import { Cemetery } from './Cemetery.jsx'
 import { Finds, Town } from './Town.jsx'
 import { Interiors, leave, visitNearest } from './Interiors.jsx'
@@ -93,7 +94,7 @@ export default function App() {
           <Diver splash={splash} lines={lines} />
           <group ref={outside}>
             <Sky /><Clouds /><Water /><Boat />
-            <Seabed /><Boulders /><Meadow /><Town /><Coral /><Cemetery /><SunShafts /><Bubbles />
+            <Seabed /><Boulders /><Meadow /><Town /><Coral /><Cemetery /><Creatures /><SunShafts /><Bubbles />
             {!room && <Finds found={found} onFind={onFind} />}
           </group>
           <Interiors outside={outside} veil={veil} room={room} setRoom={setRoom} setNear={setNear} onNote={setNote} />

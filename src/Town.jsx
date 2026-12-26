@@ -33,7 +33,7 @@ function plan() {
       const nearBridge = bridges.some((b) => Math.abs(z - b) < 3.2)
       if (!(row === 0 && nearBridge) && !(row === 0 && z < -93)) {
         const spec = { w, d, floors: 1 + Math.floor(r() * 2.2) + (row === 1 && r() < 0.5 ? 1 : 0), shop: row === 0 && z > -40 && r() < 0.5 }
-        footprints.push({ ...beside(z, side), w: d + 0.4, d: w + 0.4 })
+        footprints.push({ ...beside(z, side), w: d + 0.4, d: w + 0.4, tall: 3.4 + spec.floors * 2.7 })
         put(z, side, 0, -s * Math.PI / 2 + (r() - 0.5) * 0.24, (k) => build.house(k, r, spec), [(r() - 0.5) * 0.19, (r() - 0.5) * 0.14])
       }
       z -= w + 0.9 + r() * 1.3
