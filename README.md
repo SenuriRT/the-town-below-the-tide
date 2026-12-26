@@ -2,7 +2,7 @@
 
 **The Town Below the Tide**: a hand-drawn seaside town that the sea took in 1957, and that you can swim through in your browser.
 
-**Live site:** PASTE-YOUR-VERCEL-LINK-HERE
+**Live site:** https://the-town-below-the-tide.vercel.app/
 
 Dive from the surface, follow the old street up from the harbour, and go inside the homes. The doors were never locked.
 
