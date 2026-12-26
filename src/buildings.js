@@ -257,6 +257,14 @@ export function bridge(k, r, half) {
   k.decay = null
 }
 
+export function signpost(k) { // the way to the cemetery
+  doors.push({ id: doors.length, kind: 'cemetery', paint: wood, matrix: k.stack.at(-1).clone() })
+  k.box(darkWood, PLANKS, [0, 1.3, 0], [0.18, 3, 0.18]); k.add('pyramid', darkWood, PLAIN, [0, 2.9, 0], [0.34, 0.24, 0.34])
+  k.box('#cdb98e', PLANKS, [-0.45, 2.05, 0], [1.75, 0.5, 0.12]); k.add('gable', '#cdb98e', PLAIN, [-1.3, 2.05, 0], [0.5, 0.36, 0.12], [0, 0, Math.PI / 2])
+  lantern(k, 0.32, 2.4, 0, 0.7)
+  for (let i = 0; i < 6; i++) k.add('blob', lumps[i % 4], PLAIN, [Math.cos(i) * 0.4, 0.05, Math.sin(i) * 0.4], [0.24, 0.2, 0.22])
+}
+
 export function tram(k, r) {
   const green = '#2e8b83', cream2 = '#e9d8ae', gold = '#c98f2c'
   doors.push({ id: doors.length, kind: 'tram', paint: green, frame: k.stack.at(-1).clone(), matrix: k.stack.at(-1).clone().multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(-1.15, 0, 0)) })

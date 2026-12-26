@@ -4,20 +4,21 @@ import * as THREE from 'three'
 import { cursor } from './controls.js'
 import { GLASS, Kit, PLAIN, PLANKS } from './kit.js'
 import { doors } from './buildings.js'
-import { common, shared } from './paint.js'
-import { furnish, ROOM } from './rooms.js'
+import { common, paint, shared } from './paint.js'
+import { develop, PHOTO } from './memories.js'
+import { furnish } from './rooms.js'
 import { Sparkles } from './Sparkles.jsx'
 import { town } from './Town.jsx'
 import { townMaterial } from './townMaterial.js'
-import { live, random, streetX, wide } from './world.js'
+import { cemetery, live, random, streetX, wide } from './world.js'
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
 const { clamp, damp, smoothstep } = THREE.MathUtils
 const UP = new THREE.Vector3(0, 1, 0)
-const PANE = new THREE.Vector3(0.9, 1.85, -ROOM.d / 2 + 0.05) // the middle of a room's window
 const REACH = 15 // how close a door must be before the button offers it
 
 let nearest = null
+const outdoors = (door) => door.kind === 'tram' || door.kind === 'cemetery' // places that are part of the town, not a room behind a door
 export const visitNearest = () => { if (nearest) enter(nearest) }
 export const enter = (door) => {
   if (live.visit) return
@@ -30,16 +31,26 @@ export const leave = () => { if (live.visit?.phase === 'room') live.visit = { ..
 /** Glides up to a point in the room and turns to face it. Everything here is in the room's own space. */
 const place = { at: new THREE.Vector3(), goal: new THREE.Vector3(), room: null }
 const hold = (v, { x, y, z }) => v.set(clamp(v.x, ...x), clamp(v.y, ...y), clamp(v.z, ...z))
-function approach(world, near = 0.95) {
+function approach(world, near = 0.95, low = 0) { // `low` looks a little below the point, leaving room for its note
   if (live.visit?.phase !== 'room') return
   const point = world.clone().applyMatrix4(place.room.frame.clone().invert())
-  const back = place.at.clone().sub(point)
-  place.goal.copy(point).addScaledVector(back.normalize(), Math.min(near, place.at.distanceTo(point)))
+  // Gravestones are read from the front, whichever side you came from.
+  const back = low ? new THREE.Vector3(clamp((place.at.x - point.x) * 0.15, -0.3, 0.3), 0.3, 1) : place.at.clone().sub(point)
+  place.goal.copy(point).addScaledVector(back.normalize(), low ? near : Math.min(near, place.at.distanceTo(point)))
   hold(place.goal, place.room.bounds)
   const to = point.sub(place.goal)
   if (to.length() < 0.15) return
+  to.y -= low
   const yaw = Math.atan2(-to.x, -to.z), turn = Math.PI * 2
   live.lookGoal.set(yaw + Math.round((live.look.x - yaw) / turn) * turn, clamp(Math.atan2(to.y, Math.hypot(to.x, to.z)), -1.3, 1.3))
+}
+
+/** The long swim between the town and the cemetery: up over the roofs, across open water, and down. */
+function soar(camera, from, to, u) {
+  const t = smoothstep(u, 0, 1), high = -7, rise = (p, k) => new THREE.Vector3().lerpVectors(from.at, to.at, k).setY(Math.max(high, p.y))
+  camera.position.copy(new THREE.CubicBezierCurve3(from.at, rise(from.at, 0.06), rise(to.at, 0.8), to.at).getPoint(t))
+  const ahead = to.at.clone().sub(from.at).setY(0).normalize().setY(-0.12)
+  camera.quaternion.copy(from.turn).slerp(facing(ahead), smoothstep(u, 0, 0.3)).slerp(to.turn, smoothstep(u, 0.68, 1))
 }
 
 const facing = (direction) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), direction, UP))
@@ -69,7 +80,7 @@ function useLeaves() {
       place.angle = angle
       hinge.makeTranslation(-0.57, 0, 0.12)
       swing.makeRotationY(-angle)
-      if (place.kind === 'tram') swing.makeScale(0, 0, 0) // its door is long gone
+      if (outdoors(place)) swing.makeScale(0, 0, 0) // its door is long gone
       mesh.setMatrixAt(place.id, new THREE.Matrix4().multiplyMatrices(place.matrix, hinge).multiply(swing))
       mesh.instanceMatrix.needsUpdate = true
     }
@@ -82,30 +93,43 @@ function useLeaves() {
 // Murky daylight: bright by the window, a pool of it on the floor, gloom in the corners.
 const daylight = `
   vec3 q = vWorld - uHome;
-  vec3 toWindow = vec3(.9, 1.85, -${(ROOM.d / 2 - 0.3).toFixed(2)}) - q;
+  vec3 toWindow = uPane + vec3(0., 0., .25) - q;
   float far = length(toWindow);
   float reach = (.35 + .65 * max(dot(N, toWindow / far), 0.)) / (1. + far * far * .085) + brush * .16;
   vec3 room = base * mix(vec3(.24, .30, .29), vec3(.62, .66, .52), smoothstep(.13, .17, reach));
   room = mix(room, base * vec3(1.12, 1.14, .84), smoothstep(.30, .35, reach));
-  vec2 hit = q.xy + vec2(.26, .82) * (q.z + ${(ROOM.d / 2).toFixed(2)});
-  float inside = step(abs(hit.x - .9), .72) * step(abs(hit.y - 1.85), .64) * step(.07, abs(hit.x - .9)) * step(.04, abs(hit.y - 1.9));
+  vec2 hit = q.xy + vec2(.26, .82) * (q.z - uPane.z);
+  float inside = step(abs(hit.x - uPane.x), .72) * step(abs(hit.y - 1.85), .64) * step(.07, abs(hit.x - uPane.x)) * step(.04, abs(hit.y - 1.9));
   room = mix(room, base * vec3(1.75, 1.7, 1.15), inside * smoothstep(.2, .5, max(N.y, N.z)) * .8);
-  if (floor(vKind + .5) == 1. && vTint.g > .5) room = base * vec3(2.3, 2.5, 1.9);
   col = room;`
 
 function Furnished({ room }) {
-  const material = useMemo(() => townMaterial({ shade: daylight, head: 'uniform vec3 uHome;', uniforms: { uHome: { value: room.home } } }), [room])
-  const { geometry } = room
+  const { geometry, pictures, pane, size } = room
+  const [material, prints, album] = useMemo(() => {
+    const uniforms = { uHome: { value: room.home }, uPane: { value: pane } }, head = 'uniform vec3 uHome, uPane;'
+    // Every photograph in the room, one below the other in a single picture.
+    const sheet = document.createElement('canvas')
+    sheet.width = PHOTO.w; sheet.height = PHOTO.h * room.photos.length
+    room.photos.forEach((p, i) => { p.print ??= develop(p.shot); sheet.getContext('2d').drawImage(p.print, 0, i * PHOTO.h) })
+    const album = new THREE.CanvasTexture(sheet)
+    album.colorSpace = THREE.SRGBColorSpace
+    album.anisotropy = 4
+    return [
+      townMaterial({ shade: daylight, head, uniforms }),
+      paint({ uniforms: { ...uniforms, uAlbum: { value: album } }, head: `${head} uniform sampler2D uAlbum; varying vec2 vPic;`, vertexHead: 'attribute vec2 aPic;', deform: 'vPic = aPic;', tint: 'base = texture2D(uAlbum, vPic).rgb * 1.15; wear = .12;', shade: daylight }),
+      album,
+    ]
+  }, [room, pane])
   const [beam, light, motes, dust] = useMemo(() => {
     // The beam is the window's outline, stretched down along the light.
-    const z = -ROOM.d / 2 + 0.1, long = 2.9, w = 0.72, h = 0.65, points = [], reach = []
-    const corner = (a, b, t) => { points.push(0.9 + a * w - 0.26 * t, 1.85 + b * h - 0.82 * t, z + t); reach.push(1 - t / long) }
+    const z = pane.z + 0.05, long = 2.9, w = 0.72, h = 0.65, points = [], reach = []
+    const corner = (a, b, t) => { points.push(pane.x + a * w - 0.26 * t, 1.85 + b * h - 0.82 * t, z + t); reach.push(1 - t / long) }
     const edges = [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1], [0, -1, 0, 1], [-1, 0, 1, 0]]
     for (const [a, b, c, d] of edges) { corner(a, b, 0); corner(c, d, 0); corner(c, d, long); corner(a, b, 0); corner(c, d, long); corner(a, b, long) }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3)); g.setAttribute('reach', new THREE.Float32BufferAttribute(reach, 1))
     const r = random(8), specks = new THREE.BufferGeometry()
-    specks.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 170 * 3 }, (_, i) => (r() - 0.5) * [ROOM.w, 0, ROOM.d][i % 3] || r() * 3), 3))
+    specks.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 170 * 3 }, (_, i) => (r() - 0.5) * [size.w, 0, size.d][i % 3] || r() * 3), 3))
     const look = { transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: shared }
     return [g, new THREE.ShaderMaterial({
       ...look, blending: THREE.AdditiveBlending,
@@ -116,12 +140,13 @@ function Furnished({ room }) {
       vertexShader: `${common} varying float vOn; void main(){ vec3 p = position; p.y = mod(p.y - uTime * .035, 3.); p.x += sin(uTime * .3 + position.z * 7.) * .15; vec4 view = modelViewMatrix * vec4(p, 1.); vOn = smoothstep(.25, .9, -view.z); gl_Position = projectionMatrix * view; gl_PointSize = clamp(9. / -view.z, 1.5, 7.); }`,
       fragmentShader: 'varying float vOn; void main(){ if (length(gl_PointCoord - .5) > .5) discard; gl_FragColor = vec4(.62, .64, .46, vOn * .55); \n#include <colorspace_fragment>\n }',
     })]
-  }, [])
-  useEffect(() => () => geometry.dispose(), [geometry])
-  useEffect(() => () => [beam, light, motes, dust, material].forEach((x) => x.dispose()), [beam, light, motes, dust, material])
+  }, [pane, size])
+  useEffect(() => () => [geometry, pictures].forEach((x) => x.dispose()), [geometry, pictures])
+  useEffect(() => () => [beam, light, motes, dust, material, prints, album].forEach((x) => x.dispose()), [beam, light, motes, dust, material, prints, album])
   return (
     <group position={room.home}>
       <mesh geometry={geometry} material={material} onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.point) } }} />
+      <mesh geometry={pictures} material={prints} />
       {/* open water, seen through whatever has fallen in */}
       <mesh position-y={3}><sphereGeometry args={[16, 16, 10]} /><meshBasicMaterial color="#4d7768" side={THREE.BackSide} fog={false} /></mesh>
       <mesh geometry={beam} material={light} renderOrder={5} />
@@ -131,26 +156,41 @@ function Furnished({ room }) {
 }
 
 function Room({ room, walls, onNote }) {
-  const { curios, frame } = room
+  const { curios, frame, photos = [] } = room
   const spots = useMemo(() => curios.map((c) => c.at.clone().applyMatrix4(frame)), [curios, frame])
+  const shining = useMemo(() => spots.filter((_, i) => !curios[i].quiet), [spots, curios])
+  const solid = useMemo(() => {
+    if (!room.solid) return walls
+    const m = new THREE.Mesh(room.solid)
+    m.applyMatrix4(frame); m.updateMatrixWorld()
+    return [m]
+  }, [room, walls, frame])
   // The tram is part of the town, so ask the town what was clicked.
   const lookCloser = (e) => {
     if (e.delta >= 8) return
     e.stopPropagation()
-    const [hit] = new THREE.Raycaster(e.ray.origin, e.ray.direction, 0.1, 7).intersectObjects(walls)
+    const [hit] = new THREE.Raycaster(e.ray.origin, e.ray.direction, 0.1, room.reach ?? 7).intersectObjects(solid)
     if (hit) approach(hit.point, 1.25)
   }
   return (
     <>
       {room.inPlace
-        ? <mesh position={place.at.clone().applyMatrix4(frame)} onClick={lookCloser}><sphereGeometry args={[14, 12, 8]} /><meshBasicMaterial visible={false} side={THREE.BackSide} /></mesh>
+        ? <mesh position={place.at.clone().applyMatrix4(frame)} onClick={lookCloser}><sphereGeometry args={[(room.reach ?? 14) + 5, 12, 8]} /><meshBasicMaterial visible={false} side={THREE.BackSide} /></mesh>
         : <Furnished room={room} />}
-      <Sparkles spots={spots} lift={0.12} />
+      <Sparkles spots={shining} lift={0.12} />
       {curios.map((c, i) => (
         <mesh key={i} position={spots[i]}
-          onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(spots[i], 0.9); onNote(c.text) } }}
+          onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(spots[i], c.quiet ? 1.9 : room.solid ? 1.6 : 0.9, c.quiet ? 0.5 : 0); onNote(c.text) } }}
           onPointerOver={() => cursor('pointer')} onPointerOut={() => cursor('')}>
-          <sphereGeometry args={[room.inPlace ? 0.3 : 0.42, 8, 6]} />
+          <sphereGeometry args={[room.solid ? 0.6 : room.inPlace ? 0.3 : 0.32, 8, 6]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
+      ))}
+      {photos.map((p, i) => (
+        <mesh key={`photo${i}`} position={p.at.clone().applyMatrix4(frame)}
+          onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.object.position, p.wide * 1.25 + 0.12); onNote({ text: p.shot.text, date: p.shot.date, image: p.print.toDataURL('image/jpeg', 0.85) }) } }}
+          onPointerOver={() => cursor('zoom-in')} onPointerOut={() => cursor('')}>
+          <sphereGeometry args={[p.wide * 0.6, 8, 6]} />
           <meshBasicMaterial visible={false} />
         </mesh>
       ))}
@@ -172,7 +212,7 @@ function Outlook({ room, door, outside, leaves, indoors }) {
     const spot = door.at.clone().addScaledVector(door.out, 0.55)
     spot.y += 1.9 // upstairs, looking down the street
     const across = new THREE.Matrix4().makeRotationY(Math.atan2(-door.out.x, -door.out.z)).setPosition(spot)
-      .multiply(new THREE.Matrix4().makeTranslation(-PANE.x, -PANE.y, -PANE.z)).multiply(room.frame.clone().invert())
+      .multiply(new THREE.Matrix4().makeTranslation(-room.pane.x, -room.pane.y, -room.pane.z)).multiply(room.frame.clone().invert())
     const material = new THREE.ShaderMaterial({
       uniforms: { ...shared, uView: { value: target.texture }, uSize: { value: new THREE.Vector2() } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
@@ -220,7 +260,7 @@ function Outlook({ room, door, outside, leaves, indoors }) {
     outside.current.visible = leaves.visible = false
     indoors.current.visible = true
   }, 0.5)
-  const at = useMemo(() => PANE.clone().applyMatrix4(room.frame), [room])
+  const at = useMemo(() => room.pane.clone().applyMatrix4(room.frame), [room])
   return (
     <mesh ref={pane} position={at} material={kit.material} onClick={(e) => { if (e.delta < 8) { e.stopPropagation(); approach(e.point, 0.5) } }}
       onPointerOver={() => cursor('zoom-in')} onPointerOut={() => cursor('')}>
@@ -264,13 +304,16 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
       if (v.phase === 'in') {
         if (!v.began) { v.began = true; nearest = null; setNear(null); start.current.at.copy(camera.position); start.current.turn.copy(camera.quaternion) }
         const long = calm.matches ? 0.4 : 1.5 + start.current.at.distanceTo(door.at) * 0.07, u = Math.min(1, v.t / long)
-        if (!calm.matches) {
-          const open = v.door.kind === 'tram'
+        if (v.door.kind === 'cemetery' && !calm.matches) {
+          const gate = new THREE.Vector3(...furnish(v.door).start).applyMatrix4(cemetery.frame)
+          soar(camera, start.current, { at: gate, turn: facing(new THREE.Vector3(-1, 0, 0)) }, u)
+        } else if (!calm.matches) {
+          const open = outdoors(v.door)
           const step = door.at.clone().addScaledVector(door.out, 2.3), over = open ? new THREE.Vector3(...furnish(v.door).start).applyMatrix4(v.door.frame) : door.at.clone().addScaledVector(door.out, 0.25)
           camera.position.lerpVectors(start.current.at, step, smoothstep(u, 0, 0.62)).lerp(over, smoothstep(u, 0.6, 1))
           camera.quaternion.copy(start.current.turn).slerp(facing(door.out.clone().negate()), smoothstep(u, 0, 0.55))
         }
-        dim = v.door.kind === 'tram' ? 0 : smoothstep(u, 0.82, 1)
+        dim = outdoors(v.door) ? 0 : smoothstep(u, 0.82, 1)
         if (u === 1) {
           const next = { ...furnish(v.door), id: v.door.id, door }
           place.room = next
@@ -282,7 +325,7 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
       }
       if (live.visit.phase === 'room' || v.phase === 'closing') {
         const { at, goal, room: here } = place, yaw = live.look.x, down = (c) => (live.keys.has(c) ? 1 : 0)
-        const ahead = down('KeyW') - down('KeyS'), across = down('KeyD') - down('KeyA'), pace = dt * 2.3, level = Math.cos(live.look.y)
+        const ahead = down('KeyW') - down('KeyS'), across = down('KeyD') - down('KeyA'), pace = dt * 2.3 * (here.pace ?? 1), level = Math.cos(live.look.y)
         goal.x += (-Math.sin(yaw) * ahead * level + Math.cos(yaw) * across) * pace
         goal.y += Math.sin(live.look.y) * ahead * pace
         goal.z += (-Math.cos(yaw) * ahead * level - Math.sin(yaw) * across) * pace
@@ -293,7 +336,7 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
         camera.position.applyMatrix4(here.frame)
         camera.rotation.set(clamp(live.look.y, -1.4, 1.4), yaw, 0, 'YXZ')
         camera.quaternion.premultiply(new THREE.Quaternion().setFromRotationMatrix(here.frame))
-        const open = v.door.kind === 'tram'
+        const open = outdoors(v.door)
         dim = open ? 0 : v.phase === 'closing' ? smoothstep(v.t, 0, 0.45) : live.visit === v ? 1 - smoothstep(v.t, 0.1, 0.9) : 1
         if (v.phase === 'closing' && (open || v.t > 0.5)) {
           start.current.at.copy(camera.position); start.current.turn.copy(camera.quaternion)
@@ -305,10 +348,12 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
         }
       } else if (v.phase === 'out') {
         // The Diver has already put the camera back on the path; drift from the doorstep to there.
-        const u = calm.matches ? 1 : Math.min(1, v.t / 1.9), ease = smoothstep(u, 0.1, 1)
+        const away = v.door.kind === 'cemetery'
+        const u = calm.matches ? 1 : Math.min(1, v.t / (away ? 6 : 1.9)), ease = smoothstep(u, 0.1, 1)
         const home = camera.position.clone(), turn = camera.quaternion.clone()
         const doorstep = door.at.clone().addScaledVector(door.out, 0.9)
-        if (v.door.kind === 'tram') {
+        if (away) soar(camera, start.current, { at: home, turn }, u)
+        else if (outdoors(v.door)) {
           camera.position.lerpVectors(start.current.at, doorstep, smoothstep(u, 0, 0.5)).lerp(home, smoothstep(u, 0.4, 1))
           camera.quaternion.copy(start.current.turn).slerp(turn, ease)
         } else {
@@ -321,7 +366,7 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
     }
     veil.current.style.opacity = dim
     const inside = live.visit?.phase === 'room' || live.visit?.phase === 'closing'
-    const indoors = inside && live.visit.door.kind !== 'tram'
+    const indoors = inside && !outdoors(live.visit.door)
     if (!indoors) live.eye.copy(camera.position)
     const closest = inside ? 0.06 : 0.3 // let things come right up to the eye
     if (camera.near !== closest) { camera.near = closest; camera.updateProjectionMatrix() }
@@ -339,7 +384,7 @@ export function Interiors({ outside, veil, room, setRoom, setNear, onNote }) {
         if (d > REACH + wide(p.at.z) || to.dot(p.out) / d < 0.2) continue
         view.copy(p.at).project(camera)
         if (view.z > 1 || Math.abs(view.x) > Math.max(0.9, 1.25 / camera.aspect) || Math.abs(view.y) > 0.9) continue
-        const s = d + Math.abs(view.x) * 4
+        const s = d + Math.abs(view.x) * 4 - ({ cemetery: 9, tram: 4 }[p.kind] ?? 0) // rare places come first
         if (s < score) { score = s; best = p }
       }
       nearest = best

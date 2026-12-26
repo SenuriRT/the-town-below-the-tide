@@ -74,6 +74,7 @@ function plan() {
   put(-19.2, -5, 0, 0, (k) => build.cafe(k, r))
   put(-81, -7.2, 0, 0, (k) => build.bellTower(k, r))
   put(-80, 7.4, 0, -0.5, (k) => build.windmill(k, r))
+  put(51.6, -2.7, 0, 0.15, (k) => build.signpost(k), null, [0.04, 0.05])
   for (const [z, side] of [[42, 6.5], [30, -7.5], [28.5, 7.2]]) put(z, side, 0, r() * 3, (k) => { build.crate(k, 0, 0, 0, 1); build.crate(k, 1.1, 0, 0.2, 0.8, 0.4); build.crate(k, 0.4, 1, 0, 0.7, 0.8); build.barrel(k, -0.9, 0.5) })
   kitAt(lighthouse.z).group(lighthouse.x, ground(lighthouse.x, lighthouse.z), lighthouse.z, 0, () => build.lightTower(kitAt(lighthouse.z)))
 

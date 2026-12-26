@@ -8,6 +8,7 @@ import { finds } from './finds.js'
 import { Drawing } from './Drawing.jsx'
 import { Boat, Bubbles, Clouds, Reef, Seabed, Sky, SunShafts, Water, Weed } from './Sea.jsx'
 import { Coral } from './Coral.jsx'
+import { Cemetery } from './Cemetery.jsx'
 import { Finds, Town } from './Town.jsx'
 import { Interiors, leave, visitNearest } from './Interiors.jsx'
 
@@ -77,7 +78,7 @@ export default function App() {
   useControls(stage)
   useEffect(() => {
     if (!note) return
-    const t = setTimeout(() => setNote(null), 7000)
+    const t = setTimeout(() => setNote(null), note.image ? 14000 : 7000)
     return () => clearTimeout(t)
   }, [note])
   const onFind = useCallback((f) => {
@@ -91,7 +92,7 @@ export default function App() {
           <Diver splash={splash} lines={lines} />
           <group ref={outside}>
             <Sky /><Clouds /><Water /><Boat />
-            <Seabed /><Reef /><Weed /><Town /><Coral /><SunShafts /><Bubbles />
+            <Seabed /><Reef /><Weed /><Town /><Coral /><Cemetery /><SunShafts /><Bubbles />
             {!room && <Finds found={found} onFind={onFind} />}
           </group>
           <Interiors outside={outside} veil={veil} room={room} setRoom={setRoom} setNear={setNear} onNote={setNote} />
@@ -111,12 +112,17 @@ export default function App() {
         <p data-from="0.5" data-to="0.55">They left the lanterns up, in case of visitors.</p>
         <p data-from="0.95" data-to="1">Same town. Taller sky.</p>
       </main>
-      <div aria-live="polite">{note && <button className="note" key={note} onClick={() => setNote(null)}>{note}</button>}</div>
+      <div aria-live="polite">{note && (
+        <button className={note.image ? 'note photo' : 'note'} key={note.text ?? note} onClick={() => setNote(null)}>
+          {note.image && <img src={note.image} alt={`Old photograph dated ${note.date}`} />}
+          {note.text ?? note}
+        </button>
+      )}</div>
       {found.length > 0 && <p className="tally" role="status">{found.length} of {finds.length} found</p>}
       <nav className="doors">
         {room
-          ? <><span className="hint">Click anything to look closer<span className="mouse">. W, A, S and D to move</span></span><button className="paper" onClick={leave}>Back outside</button></>
-          : near && <button className="paper" onClick={visitNearest}>{near === 'tram' ? 'Climb aboard' : 'Open the door'}</button>}
+          ? <><span className="hint">Click anything to look closer<span className="mouse">. W, A, S and D to move</span></span><button className="paper" onClick={leave}>{room.kind === 'cemetery' ? 'Back to town' : 'Back outside'}</button></>
+          : near && <button className="paper" onClick={visitNearest}>{{ tram: 'Climb aboard', cemetery: 'Visit the cemetery' }[near] ?? 'Open the door'}</button>}
       </nav>
       <div className="depth" />
     </>

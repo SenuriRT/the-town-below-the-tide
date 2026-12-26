@@ -38,7 +38,16 @@ export const streetGLSL = `
     `+ smoothstep(0., 1., (z - (${climb[i][0].toFixed(1)})) / (${(z - climb[i][0]).toFixed(1)})) * (${(y - climb[i][1]).toFixed(2)})`).join(' ')}; }
   float wide(float z) { return 7. * (${squares.map((c) => `exp(-pow((z - (${c.toFixed(1)})) / 9., 2.))`).join(' + ')}); }`
 
+// The cemetery has a flat-topped hill to itself, west of the harbour. In its own space the gate is at +z, facing the town.
+const hill = { x: -84, z: 24, y: -20 }
+export const cemetery = { ...hill, at: new THREE.Vector3(hill.x, hill.y, hill.z), frame: new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(hill.x, hill.y, hill.z) }
+
 export function ground(x, z) {
+  const land = seabed(x, z), far = Math.hypot(x - hill.x, z - hill.z)
+  if (far > 46) return land
+  return land + (hill.y + (Math.sin(x * 0.5) + Math.sin(z * 0.6 + x * 0.2)) * 0.12 - land) * smooth(46, 23, far)
+}
+function seabed(x, z) {
   const side = Math.abs(x - streetX(z))
   const edge = side - wide(z)
   const town = smooth(62, 46, z)
